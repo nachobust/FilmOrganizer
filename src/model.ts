@@ -389,7 +389,7 @@ export function elementLabel(el: BreakdownElement): string {
 }
 
 export interface StripKind {
-  key: string;
+  key: 'ext-day' | 'int-day' | 'ext-afternoon' | 'int-afternoon' | 'ext-night' | 'int-night' | 'unset';
   label: string;
   bg: string;
   ink: string;

@@ -5,6 +5,7 @@
 
 import type { Project, Sheet } from './model';
 import type { Suggestion } from './rules';
+import { t, tn, type MessageKey } from './i18n';
 
 export type ProviderId = 'anthropic' | 'openai' | 'gemini' | 'ollama' | 'lmstudio' | 'custom';
 
@@ -17,7 +18,7 @@ export interface ProviderInfo {
   local: boolean;
   defaultModel: string;
   keyUrl?: string;
-  help: string;
+  /** The help line in AI settings is the `ai.help.<id>` text in the language files. */
 }
 
 export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
@@ -29,7 +30,6 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     local: false,
     defaultModel: 'claude-opus-5-5',
     keyUrl: 'https://platform.claude.com/settings/keys',
-    help: 'Needs an Anthropic API key (separate from a Claude Pro/Max subscription). Billed per use.',
   },
   openai: {
     label: 'ChatGPT (OpenAI)',
@@ -39,7 +39,6 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     local: false,
     defaultModel: '',
     keyUrl: 'https://platform.openai.com/api-keys',
-    help: 'Needs an OpenAI API key (separate from a ChatGPT Plus subscription). Billed per use.',
   },
   gemini: {
     label: 'Gemini (Google)',
@@ -49,7 +48,6 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     local: false,
     defaultModel: '',
     keyUrl: 'https://aistudio.google.com/apikey',
-    help: 'Needs a Google AI Studio API key.',
   },
   ollama: {
     label: 'Ollama (local)',
@@ -58,7 +56,6 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     needsKey: false,
     local: true,
     defaultModel: '',
-    help: 'Runs a model on this computer — works offline, free. Install Ollama and pull a model first.',
   },
   lmstudio: {
     label: 'LM Studio (local)',
@@ -67,7 +64,6 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     needsKey: false,
     local: true,
     defaultModel: '',
-    help: 'Runs a model on this computer — works offline, free. Start the LM Studio server first.',
   },
   custom: {
     label: 'Other (OpenAI-compatible)',
@@ -76,7 +72,6 @@ export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
     needsKey: false,
     local: false,
     defaultModel: '',
-    help: 'Any service with an OpenAI-compatible API (Mistral, DeepSeek, OpenRouter, Groq…). Enter its URL.',
   },
 };
 
@@ -182,30 +177,29 @@ function withTimeout(signal: AbortSignal | undefined, ms: number) {
   };
 }
 
-const minutes = (ms: number) => `${Math.round(ms / 60_000)} minute${ms === 60_000 ? '' : 's'}`;
 
 function timeoutError(id: ProviderId, ms: number) {
   const info = PROVIDERS[id];
   return new Error(
-    `No answer from ${info.label} after ${minutes(ms)}.` +
-      (info.local
-        ? ' The model may be too slow on this computer for this much text: try a smaller model or fewer scenes at a time.'
-        : ' The service may be busy: try again, or with fewer scenes at a time.'),
+    t(info.local ? 'aiErr.timeoutLocal' : 'aiErr.timeout', {
+      provider: info.label,
+      time: tn('aiErr.minutes', Math.round(ms / 60_000)),
+    }),
   );
 }
 
-const CUT_OFF = 'The answer was cut off. Try a shorter text or fewer scenes at a time.';
+const cutOff = () => t('aiErr.cutOff');
 
 /** Why the AI can't run right now, or null when it can. */
 export function aiUnavailable(s: AISettings): string | null {
-  if (!s.provider) return 'AI is off. Choose a provider in AI settings.';
+  if (!s.provider) return t('aiErr.off');
   const info = PROVIDERS[s.provider];
   const cfg = providerSettings(s, s.provider);
-  if (info.needsKey && !cfg.apiKey.trim()) return `Add your ${info.label} API key in AI settings.`;
-  if (!cfg.baseUrl.trim() && info.kind === 'openai') return 'Enter the server URL in AI settings.';
-  if (!cfg.model.trim()) return 'Choose a model in AI settings.';
+  if (info.needsKey && !cfg.apiKey.trim()) return t('aiErr.addKey', { provider: info.label });
+  if (!cfg.baseUrl.trim() && info.kind === 'openai') return t('aiErr.addUrl');
+  if (!cfg.model.trim()) return t('aiErr.addModel');
   if (!info.local && typeof navigator !== 'undefined' && !navigator.onLine)
-    return `You're offline. ${info.label} needs internet; the rule-based breakdown still works, and local models (Ollama, LM Studio) work offline.`;
+    return t('aiErr.offline', { provider: info.label });
   return null;
 }
 
@@ -233,14 +227,14 @@ function assertSafeUrl(baseUrl: string, sendsKey: boolean) {
   try {
     url = new URL(baseUrl.trim());
   } catch {
-    throw new Error(`“${baseUrl}” is not a valid server URL.`);
+    throw new Error(t('aiErr.badUrl', { url: baseUrl }));
   }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.hostname.endsWith('.localhost');
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local))
     throw new Error(
       sendsKey
-        ? 'For safety, an API key is only sent over https:// (or http:// to this computer). Use the https address.'
-        : 'Use an https:// address, or http:// only for a server on this computer.',
+        ? t('aiErr.httpsKey')
+        : t('aiErr.https'),
     );
 }
 
@@ -263,7 +257,7 @@ async function openaiFetch(
       if (limit.timedOut()) throw timeoutError(id, ms);
       if ((e as Error).name === 'AbortError') throw e;
       throw new Error(
-        `Couldn't reach ${cfg.baseUrl}. Check the URL and your connection. For Ollama, allow this page with OLLAMA_ORIGINS; for LM Studio, enable CORS in its server settings.`,
+        t('aiErr.unreachable', { url: cfg.baseUrl }),
       );
     }
     if (!res.ok) {
@@ -275,7 +269,7 @@ async function openaiFetch(
         detail = res.statusText;
       }
       const err = new Error(
-        `${res.status === 401 ? 'The API key was rejected' : `Request failed (${res.status})`}: ${detail}`,
+        `${res.status === 401 ? t('aiErr.keyRejected') : t('aiErr.requestFailed', { status: res.status })}: ${detail}`,
       );
       (err as Error & { status?: number }).status = res.status;
       throw err;
@@ -300,9 +294,8 @@ export async function listModels(id: ProviderId, cfg: ProviderSettings): Promise
       for await (const m of client.models.list()) ids.push(m.id);
       return ids;
     } catch (e) {
-      if (e instanceof Anthropic.AuthenticationError) throw new Error('The API key was rejected by Anthropic.');
-      if (e instanceof Anthropic.APIConnectionError)
-        throw new Error("Couldn't reach Anthropic. Check your connection.");
+      if (e instanceof Anthropic.AuthenticationError) throw new Error(t('aiErr.anthropicKey'));
+      if (e instanceof Anthropic.APIConnectionError) throw new Error(t('aiErr.anthropicUnreachable'));
       throw e;
     }
   }
@@ -445,7 +438,8 @@ interface Ask {
   user: string;
   schema: { [key: string]: unknown };
   /** What the request does, for error messages ("break down these scenes"). */
-  task: string;
+  /** What to say when the model refuses. */
+  task: MessageKey;
 }
 
 async function askAnthropic(cfg: ProviderSettings, ask: Ask, signal: AbortSignal): Promise<string> {
@@ -472,18 +466,16 @@ async function askAnthropic(cfg: ProviderSettings, ask: Ask, signal: AbortSignal
       if (!(e instanceof Anthropic.BadRequestError)) throw e;
       res = await client.beta.messages.create({ ...base, ...fallback }, { signal });
     }
-    if (res.stop_reason === 'refusal') throw new Error(`Claude declined to ${ask.task}.`);
-    if (res.stop_reason === 'max_tokens') throw new Error(CUT_OFF);
+    if (res.stop_reason === 'refusal') throw new Error(t(ask.task));
+    if (res.stop_reason === 'max_tokens') throw new Error(cutOff());
     return res.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) throw new Error('The API key was rejected by Anthropic.');
-    if (e instanceof Anthropic.PermissionDeniedError) throw new Error(`This key can't use ${model}.`);
-    if (e instanceof Anthropic.NotFoundError)
-      throw new Error(`Model “${model}” wasn't found. Pick another in AI settings.`);
-    if (e instanceof Anthropic.RateLimitError)
-      throw new Error('Anthropic rate limit reached. Wait a minute and try again.');
+    if (e instanceof Anthropic.AuthenticationError) throw new Error(t('aiErr.anthropicKey'));
+    if (e instanceof Anthropic.PermissionDeniedError) throw new Error(t('aiErr.noAccess', { model }));
+    if (e instanceof Anthropic.NotFoundError) throw new Error(t('aiErr.noModel', { model }));
+    if (e instanceof Anthropic.RateLimitError) throw new Error(t('aiErr.rateLimit'));
     if (e instanceof Anthropic.APIConnectionTimeoutError) throw timeoutError('anthropic', timeoutMs('anthropic'));
-    if (e instanceof Anthropic.APIConnectionError) throw new Error("Couldn't reach Anthropic. Check your connection.");
+    if (e instanceof Anthropic.APIConnectionError) throw new Error(t('aiErr.anthropicUnreachable'));
     throw e;
   }
 }
@@ -508,7 +500,7 @@ async function askOpenAI(id: ProviderId, cfg: ProviderSettings, ask: Ask, signal
   }
   const choice = res?.choices?.[0];
   // A cut-off answer is half a JSON document: say so instead of reporting a malformed breakdown.
-  if (choice?.finish_reason === 'length') throw new Error(CUT_OFF);
+  if (choice?.finish_reason === 'length') throw new Error(cutOff());
   return choice?.message?.content ?? '';
 }
 
@@ -519,11 +511,11 @@ const ask = (id: ProviderId, cfg: ProviderSettings, a: Ask, signal: AbortSignal)
 function parseReply<T>(text: string): T {
   const start = text.indexOf('{');
   const end = text.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('The model did not return a breakdown.');
+  if (start < 0 || end <= start) throw new Error(t('aiErr.noBreakdown'));
   try {
     return JSON.parse(text.slice(start, end + 1));
   } catch {
-    throw new Error('The model returned a malformed breakdown. Try again or pick another model.');
+    throw new Error(t('aiErr.malformed'));
   }
 }
 
@@ -561,7 +553,7 @@ export async function runAIBreakdown(
         system: systemPrompt(p),
         user: `Break down these scenes.\n\n${b.text}`,
         schema: outputSchema(p),
-        task: 'break down these scenes',
+        task: 'aiErr.declinedScenes',
       },
       signal,
     );
@@ -694,9 +686,7 @@ export async function breakdownBrief(
   const problem = aiUnavailable(s);
   if (problem) throw new Error(problem);
   if (text.length > briefMaxChars(s))
-    throw new Error(
-      `This text is too long to send in one request (${Math.round(text.length / 1000)}k characters). Split it into parts.`,
-    );
+    throw new Error(t('aiErr.tooLong', { size: Math.round(text.length / 1000) }));
   const id = s.provider!;
   const cfg = providerSettings(s, id);
   const reply = await ask(
@@ -706,7 +696,7 @@ export async function breakdownBrief(
       system: BRIEF_PROMPT,
       user: `Break down this brief.\n\n${text}`,
       schema: BRIEF_SCHEMA,
-      task: 'break down this brief',
+      task: 'aiErr.declinedBrief',
     },
     signal,
   );
@@ -739,6 +729,6 @@ export async function breakdownBrief(
       };
     })
     .filter((sc) => sc.set || sc.synopsis || sc.description);
-  if (!scenes.length) throw new Error('The AI found no scenes in this text.');
+  if (!scenes.length) throw new Error(t('aiErr.noScenes'));
   return { scenes, by: `AI · ${PROVIDERS[id].label.replace(/ \(.*\)$/, '')} ${cfg.model}` };
 }

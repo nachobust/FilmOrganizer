@@ -1,7 +1,8 @@
-// "What's new" popup: shown once to people who already used the app, after an update.
+// "What's new" popup (the release notes themselves stay in English): shown once to people who already used the app, after an update.
 // Nothing is sent anywhere; the last update seen is remembered in this browser / app only.
 
-import { UPDATE_CHECK_NOTE } from './Updates';
+import { updateCheckNote } from './Updates';
+import { t } from '../i18n';
 
 /** Change `id` (and the notes) with each release that has news; the popup then shows once more. */
 export const WHATS_NEW = {
@@ -71,16 +72,16 @@ export default function WhatsNewModal(props: {
                 checked={props.updateCheck.on}
                 onChange={(e) => props.updateCheck!.set(e.target.checked)}
               />
-              Tell me when the next version is out
+              {t('whatsNew.tellMe')}
             </label>
-            <p className="modal-text small">{UPDATE_CHECK_NOTE}</p>
+            <p className="modal-text small">{updateCheckNote()}</p>
           </>
         )}
         <div className="modal-actions">
           <span className="spacer" />
-          <button onClick={props.onTry}>Open the shooting plan</button>
+          <button onClick={props.onTry}>{t('whatsNew.try')}</button>
           <button className="primary" autoFocus onClick={props.onClose}>
-            Got it
+            {t('whatsNew.gotIt')}
           </button>
         </div>
       </div>

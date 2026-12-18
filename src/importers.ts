@@ -12,6 +12,7 @@ import {
 import type { BriefScene } from './ai';
 import { runRules } from './rules';
 import { reducer } from './store';
+import { t } from './i18n';
 
 export interface Para {
   type: string;
@@ -132,9 +133,9 @@ const textOf = (el: Element) =>
 
 export function parseFDX(xml: string): ParsedScene[] {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  if (doc.querySelector('parsererror')) throw new Error('This file is not valid Final Draft XML.');
+  if (doc.querySelector('parsererror')) throw new Error(t('import.badFdx'));
   const content = doc.getElementsByTagName('Content')[0];
-  if (!content) throw new Error('No script content found in this Final Draft file.');
+  if (!content) throw new Error(t('import.emptyFdx'));
   const paras: Para[] = Array.from(content.children)
     .filter((e) => e.tagName === 'Paragraph')
     .map((e) => {
@@ -318,7 +319,7 @@ const parasText = (paras: Para[]) =>
 function scenesOrBrief(title: string, scenes: ParsedScene[], text: () => string): Project {
   if (scenes.length) return projectFromScenes(title, scenes);
   const body = text().trim();
-  if (body.length < 40) throw new Error(`“${title}” has no scene headings (INT. / EXT.) and too little text to break down.`);
+  if (body.length < 40) throw new Error(t('import.tooLittle', { title }));
   throw new NoScenesError(title, body);
 }
 
@@ -336,7 +337,7 @@ export async function importScriptFile(file: File): Promise<Project> {
     if ('paras' in result) return scenesOrBrief(title, buildScenes(result.paras), () => parasText(result.paras));
     return scenesOrBrief(title, parseFountain(result.fountain), () => result.fountain);
   }
-  if (/\.doc$/i.test(file.name)) throw new Error('Old Word .doc files are not supported. Open it in Word and save as .docx.');
+  if (/\.doc$/i.test(file.name)) throw new Error(t('import.oldDoc'));
   const text = await file.text();
   if (/\.fdx$/i.test(file.name)) {
     const scenes = parseFDX(text);
@@ -385,6 +386,6 @@ export function projectFromBrief(title: string, scenes: BriefScene[], by: string
 export function importScript(fileName: string, text: string): Project {
   const title = fileName.replace(/\.[^.]+$/, '');
   const scenes = /\.fdx$/i.test(fileName) ? parseFDX(text) : parseFountain(text);
-  if (!scenes.length) throw new Error('No scene headings (INT. / EXT.) were found in this script.');
+  if (!scenes.length) throw new Error(t('import.noHeadings'));
   return projectFromScenes(title, scenes);
 }

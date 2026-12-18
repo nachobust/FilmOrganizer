@@ -9,6 +9,7 @@
     "typecheck": "tsc -b",
     "preview": "vite preview",
     "notices": "node scripts/third-party-notices.mjs",
+    "i18n:sync": "node scripts/i18n-sync.mjs",
     "tauri": "tauri",
     "test": "vitest run"
   },

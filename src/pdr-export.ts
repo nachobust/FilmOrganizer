@@ -5,6 +5,7 @@ import type { Cell, Worksheet } from 'exceljs';
 import { SHOT_TYPES, type PdrSettings, type Project } from './model';
 import { fmtClock, type PdrRow } from './pdr';
 import { saveFile } from './platform';
+import { t } from './i18n';
 
 const LABELS = {
   en: {
@@ -236,17 +237,15 @@ function findHeaderRow(ws: Worksheet): number | null {
  * PDR layout: TIME in A:B, then SCENE, DESCRIPTION, TALENT, SHOT, REFERENCE (G:H), NOTES (I).
  */
 export async function exportPdrIntoTemplate(p: Project, rows: PdrRow[], info: PdrExportInfo, template: File) {
-  if (!/\.xlsx$/i.test(template.name)) throw new Error('The template must be an Excel .xlsx file.');
+  if (!/\.xlsx$/i.test(template.name)) throw new Error(t('import.templateXlsx'));
   const { default: ExcelJS } = await import('exceljs');
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(await template.arrayBuffer());
   const ws = wb.getWorksheet('PDR FINAL') ?? wb.worksheets[0];
-  if (!ws) throw new Error('This template has no sheets.');
+  if (!ws) throw new Error(t('import.templateEmpty'));
   const header = findHeaderRow(ws);
   if (!header)
-    throw new Error(
-      `No column header row (HORAS / TIME or ESCENA / SCENE in column A, B or C) was found in “${template.name}”.`,
-    );
+    throw new Error(t('import.templateNoHeader', { name: template.name }));
   const first = header + 1;
 
   // The project name sits in A8 of the PDR template; replace it only if there is one.

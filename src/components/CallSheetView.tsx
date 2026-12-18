@@ -1,30 +1,38 @@
 import { useMemo, useRef, useState, type Dispatch } from 'react';
-import { buildCallSheet, scheduleConflicts } from '../callsheet';
+import { buildCallSheet, conflictText, scheduleConflicts } from '../callsheet';
 import { exportCallSheetPDF, exportCallSheetXLSX } from '../callsheet-export';
 import { fromISO, shootDayNumbers, uid, type CrewMember, type Project } from '../model';
 import type { Action } from '../store';
+import { dateLocale, t, type MessageKey } from '../i18n';
 
 const fmtDay = (iso: string) =>
-  fromISO(iso).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  fromISO(iso).toLocaleDateString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
-/** The crew most shoots start from; added in one click and edited from there. */
-const STANDARD_CREW: [string, string][] = [
-  ['Direction', 'Director'],
-  ['Direction', '1st AD'],
-  ['Direction', '2nd AD'],
-  ['Production', 'Producer'],
-  ['Production', 'Production manager'],
-  ['Production', 'Production assistant'],
-  ['Camera', 'Director of photography'],
-  ['Camera', '1st AC'],
-  ['Electric', 'Gaffer'],
-  ['Grip', 'Key grip'],
-  ['Sound', 'Sound mixer'],
-  ['Art', 'Production designer'],
-  ['Wardrobe', 'Costume designer'],
-  ['Make-up', 'Make-up and hair'],
-  ['Script', 'Script supervisor'],
+/** The crew most shoots start from; added in one click (in the interface language) and edited from there. */
+const STANDARD_CREW: [MessageKey, MessageKey][] = [
+  ['crew.direction', 'crew.director'],
+  ['crew.direction', 'crew.firstAD'],
+  ['crew.direction', 'crew.secondAD'],
+  ['crew.production', 'crew.producer'],
+  ['crew.production', 'crew.productionManager'],
+  ['crew.production', 'crew.productionAssistant'],
+  ['crew.camera', 'crew.dop'],
+  ['crew.camera', 'crew.firstAC'],
+  ['crew.electric', 'crew.gaffer'],
+  ['crew.grip', 'crew.keyGrip'],
+  ['crew.sound', 'crew.soundMixer'],
+  ['crew.art', 'crew.productionDesigner'],
+  ['crew.wardrobe', 'crew.costumeDesigner'],
+  ['crew.makeup', 'crew.makeupHair'],
+  ['crew.script', 'crew.scriptSupervisor'],
 ];
+
+/** The call sheet's key contacts, named in the interface language on screen. */
+const CONTACT_ROLES: Record<string, MessageKey> = {
+  Director: 'cs.director',
+  Producer: 'cs.producer',
+  'Production manager': 'cs.productionManager',
+};
 
 type View = 'sheet' | 'setup';
 
@@ -47,17 +55,17 @@ export default function CallSheetView(props: {
       <div className="sched-head">
         <nav className="seg">
           <button className={view === 'sheet' ? 'active' : ''} onClick={() => setView('sheet')}>
-            Call sheet
+            {t('tab.callsheet')}
           </button>
           <button className={view === 'setup' ? 'active' : ''} onClick={() => setView('setup')}>
-            Cast, crew &amp; locations
+            {t('cs.setup')}
           </button>
         </nav>
         {view === 'sheet' && date && (
-          <select value={date} onChange={(e) => props.setDate(e.target.value)} aria-label="Shooting day">
+          <select value={date} onChange={(e) => props.setDate(e.target.value)} aria-label={t('pdr.shootingDay')}>
             {dates.map((d) => (
               <option key={d} value={d}>
-                Day {dayNumbers.get(d)} · {fmtDay(d)}
+                {t('sched.dayNo', { n: dayNumbers.get(d)! })} · {fmtDay(d)}
               </option>
             ))}
           </select>
@@ -71,13 +79,13 @@ export default function CallSheetView(props: {
         <Sheet project={project} date={date} dispatch={dispatch} />
       ) : (
         <div className="empty">
-          <h2>No shooting days yet</h2>
-          <p>A call sheet is made for each shooting day. Schedule scenes on days first, or import a shot list.</p>
+          <h2>{t('pdr.noDays')}</h2>
+          <p>{t('cs.noDaysText')}</p>
           <div className="empty-actions">
             <button className="primary" onClick={props.onGoToSchedule}>
-              Go to Schedule
+              {t('pdr.goToSchedule')}
             </button>
-            <button onClick={() => setView('setup')}>Set up cast, crew &amp; locations</button>
+            <button onClick={() => setView('setup')}>{t('cs.setUp')}</button>
           </div>
         </div>
       )}
@@ -102,9 +110,9 @@ function ExportMenu(props: { project: Project; date: string; onError: (e: unknow
   const sheet = () => buildCallSheet(props.project, props.date);
   return (
     <>
-      {busy && <span className="muted">Exporting…</span>}
+      {busy && <span className="muted">{t('pdr.exporting')}</span>}
       <details className="menu" ref={menu}>
-        <summary>Export call sheet ▾</summary>
+        <summary>{t('cs.export')}</summary>
         <div className="menu-items">
           <button onClick={() => run(() => exportCallSheetPDF(sheet()))}>
             PDF <span className="muted">.pdf</span>
@@ -134,6 +142,9 @@ function Field(props: { value: string; onChange: (v: string) => void; placeholde
 function Sheet(props: { project: Project; date: string; dispatch: Dispatch<Action> }) {
   const { project, date, dispatch } = props;
   const cs = useMemo(() => buildCallSheet(project, date), [project, date]);
+  // On screen in the interface language; the exported files use the English call sheet above.
+  const conflicts = useMemo(() => scheduleConflicts(project).filter((c) => c.date === date).map(conflictText), [project, date]);
+  const dateText = fromISO(date).toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   const day = (patch: { weather?: string; sunrise?: string; sunset?: string; notes?: string }) =>
     dispatch({ type: 'setCallSheet', date, patch });
   return (
@@ -141,19 +152,17 @@ function Sheet(props: { project: Project; date: string; dispatch: Dispatch<Actio
       <header className="cs-title">
         <div>
           <h2>{cs.title || 'Untitled'}</h2>
-          <div className="muted">Call sheet</div>
+          <div className="muted">{t('tab.callsheet')}</div>
         </div>
         <div className="cs-day">
-          <b>
-            {cs.dayOff ? 'Day off' : `Day ${cs.dayNo} of ${cs.totalDays}`}
-          </b>
-          <span>{cs.dateText}</span>
+          <b>{cs.dayOff ? t('sched.dayOff') : t('cs.dayOf', { n: cs.dayNo, total: cs.totalDays })}</b>
+          <span>{dateText}</span>
         </div>
       </header>
 
-      {cs.conflicts.length > 0 && (
+      {conflicts.length > 0 && (
         <div className="cs-conflicts" role="alert">
-          {cs.conflicts.map((c) => (
+          {conflicts.map((c) => (
             <div key={c}>⚠ {c}</div>
           ))}
         </div>
@@ -161,43 +170,43 @@ function Sheet(props: { project: Project; date: string; dispatch: Dispatch<Actio
 
       <section className="cs-grid">
         <div className="cs-box">
-          <h4>Key times</h4>
+          <h4>{t('cs.keyTimes')}</h4>
           <dl>
-            <dt>Crew call</dt>
+            <dt>{t('cs.crewCall')}</dt>
             <dd>{cs.times.crewCall}</dd>
-            <dt>Shooting</dt>
+            <dt>{t('cs.shooting')}</dt>
             <dd>{cs.times.shooting || '—'}</dd>
-            <dt>Lunch</dt>
+            <dt>{t('pdr.lunch')}</dt>
             <dd>{cs.times.lunch || '—'}</dd>
-            <dt>Wrap</dt>
+            <dt>{t('pdr.wrap')}</dt>
             <dd>{cs.times.wrap || '—'}</dd>
           </dl>
-          {!cs.times.shooting && <p className="hint">Start this day's shooting plan to fill in the times.</p>}
+          {!cs.times.shooting && <p className="hint">{t('cs.timesHint')}</p>}
         </div>
         <div className="cs-box">
-          <h4>Conditions</h4>
+          <h4>{t('cs.conditions')}</h4>
           <dl>
-            <dt>Sunrise</dt>
+            <dt>{t('cs.sunrise')}</dt>
             <dd>
               <Field type="time" value={cs.sunrise} onChange={(v) => day({ sunrise: v })} />
             </dd>
-            <dt>Sunset</dt>
+            <dt>{t('cs.sunset')}</dt>
             <dd>
               <Field type="time" value={cs.sunset} onChange={(v) => day({ sunset: v })} />
             </dd>
-            <dt>Weather</dt>
+            <dt>{t('cs.weather')}</dt>
             <dd>
-              <Field value={cs.weather} placeholder="Sky · max ° · min ° · rain %" onChange={(v) => day({ weather: v })} wide />
+              <Field value={cs.weather} placeholder={t('cs.weatherPlaceholder')} onChange={(v) => day({ weather: v })} wide />
             </dd>
           </dl>
         </div>
         <div className="cs-box">
-          <h4>Key contacts</h4>
+          <h4>{t('cs.keyContacts')}</h4>
           {cs.contacts.length ? (
             <dl>
               {cs.contacts.map((c) => (
                 <span key={c.role} className="cs-contact">
-                  <dt>{c.role}</dt>
+                  <dt>{CONTACT_ROLES[c.role] ? t(CONTACT_ROLES[c.role]) : c.role}</dt>
                   <dd>
                     {c.name}
                     {c.phone && <span className="muted"> · {c.phone}</span>}
@@ -206,20 +215,20 @@ function Sheet(props: { project: Project; date: string; dispatch: Dispatch<Actio
               ))}
             </dl>
           ) : (
-            <p className="hint">Add the director, producer and production manager under “Cast, crew &amp; locations”.</p>
+            <p className="hint">{t('cs.contactsHint')}</p>
           )}
         </div>
       </section>
 
       <section>
-        <h4 className="section-title">Locations</h4>
+        <h4 className="section-title">{t('cs.locations')}</h4>
         <table className="cs-table">
           <thead>
             <tr>
-              <th>Set</th>
-              <th>Address</th>
-              <th>Parking</th>
-              <th>Nearest hospital</th>
+              <th>{t('col.set')}</th>
+              <th>{t('cs.address')}</th>
+              <th>{t('cs.parking')}</th>
+              <th>{t('cs.hospital')}</th>
             </tr>
           </thead>
           <tbody>
@@ -238,7 +247,7 @@ function Sheet(props: { project: Project; date: string; dispatch: Dispatch<Actio
             {!cs.locations.length && (
               <tr>
                 <td colSpan={4} className="muted">
-                  No scenes on this day.
+                  {t('cs.noScenes')}
                 </td>
               </tr>
             )}
@@ -247,17 +256,17 @@ function Sheet(props: { project: Project; date: string; dispatch: Dispatch<Actio
       </section>
 
       <section>
-        <h4 className="section-title">Scenes</h4>
+        <h4 className="section-title">{t('ai.scenes')}</h4>
         <table className="cs-table">
           <thead>
             <tr>
-              <th className="c-narrow">Time</th>
-              <th className="c-narrow">Sc</th>
-              <th>Set</th>
-              <th className="c-narrow">I/E · D/N</th>
-              <th>Synopsis</th>
-              <th className="c-narrow">Pages</th>
-              <th className="c-narrow">Cast</th>
+              <th className="c-narrow">{t('pdr.time')}</th>
+              <th className="c-narrow">{t('cs.sc')}</th>
+              <th>{t('col.set')}</th>
+              <th className="c-narrow">{t('cs.ieDn')}</th>
+              <th>{t('col.synopsis')}</th>
+              <th className="c-narrow">{t('col.pages')}</th>
+              <th className="c-narrow">{t('group.cast')}</th>
             </tr>
           </thead>
           <tbody>
@@ -279,17 +288,17 @@ function Sheet(props: { project: Project; date: string; dispatch: Dispatch<Actio
       </section>
 
       <section>
-        <h4 className="section-title">Cast call</h4>
+        <h4 className="section-title">{t('cs.castCall')}</h4>
         <table className="cs-table">
           <thead>
             <tr>
-              <th className="c-narrow">ID</th>
-              <th>Character</th>
-              <th>Actor</th>
-              <th className="c-narrow">Pickup</th>
-              <th className="c-narrow">Call</th>
-              <th className="c-narrow">Make-up</th>
-              <th className="c-narrow">On set</th>
+              <th className="c-narrow">{t('cs.id')}</th>
+              <th>{t('cs.character')}</th>
+              <th>{t('cs.actor')}</th>
+              <th className="c-narrow">{t('cs.pickup')}</th>
+              <th className="c-narrow">{t('pdr.call')}</th>
+              <th className="c-narrow">{t('cs.makeup')}</th>
+              <th className="c-narrow">{t('cs.onSet')}</th>
             </tr>
           </thead>
           <tbody>
@@ -298,7 +307,7 @@ function Sheet(props: { project: Project; date: string; dispatch: Dispatch<Actio
                 <td>{c.id}</td>
                 <td>
                   <b>{c.character}</b>
-                  {c.warning && <div className="row-warning">⚠ {c.warning}</div>}
+                  {c.warning && <div className="row-warning">⚠ {t('cs.notAvailable')}</div>}
                 </td>
                 <td>
                   {c.actor || <span className="muted">—</span>}
@@ -318,7 +327,7 @@ function Sheet(props: { project: Project; date: string; dispatch: Dispatch<Actio
             {!cs.cast.length && (
               <tr>
                 <td colSpan={7} className="muted">
-                  No cast in today's scenes. Confirm cast in the breakdown to list them here.
+                  {t('cs.noCast')}
                 </td>
               </tr>
             )}
@@ -327,16 +336,16 @@ function Sheet(props: { project: Project; date: string; dispatch: Dispatch<Actio
       </section>
 
       <section>
-        <h4 className="section-title">Crew call</h4>
+        <h4 className="section-title">{t('cs.crewCallTitle')}</h4>
         {cs.crew.length ? (
           <table className="cs-table">
             <thead>
               <tr>
-                <th>Department</th>
-                <th>Role</th>
-                <th>Name</th>
-                <th>Phone</th>
-                <th className="c-narrow">Call</th>
+                <th>{t('cs.department')}</th>
+                <th>{t('cs.role')}</th>
+                <th>{t('cs.name')}</th>
+                <th>{t('cs.phone')}</th>
+                <th className="c-narrow">{t('pdr.call')}</th>
               </tr>
             </thead>
             <tbody>
@@ -352,17 +361,17 @@ function Sheet(props: { project: Project; date: string; dispatch: Dispatch<Actio
             </tbody>
           </table>
         ) : (
-          <p className="hint">Add your crew under “Cast, crew &amp; locations”: it then appears on every call sheet.</p>
+          <p className="hint">{t('cs.crewHint')}</p>
         )}
       </section>
 
       <section>
-        <h4 className="section-title">Notes</h4>
+        <h4 className="section-title">{t('category.notes')}</h4>
         <textarea
           className="cs-notes"
           value={cs.notes}
           rows={3}
-          placeholder="Safety, parking, catering, anything the whole crew should know today"
+          placeholder={t('cs.notesPlaceholder')}
           onChange={(e) => day({ notes: e.target.value })}
         />
       </section>
@@ -382,19 +391,19 @@ function Setup(props: { project: Project; dispatch: Dispatch<Action> }) {
   return (
     <div className="cs-page">
       <section>
-        <h4 className="section-title">Production</h4>
+        <h4 className="section-title">{t('crew.production')}</h4>
         <div className="cs-form">
           {(
             [
-              ['company', 'Production company'],
-              ['director', 'Director'],
-              ['producer', 'Producer'],
-              ['productionManager', 'Production manager'],
-              ['contactPhone', 'Production phone'],
+              ['company', 'cs.company'],
+              ['director', 'cs.director'],
+              ['producer', 'cs.producer'],
+              ['productionManager', 'cs.productionManager'],
+              ['contactPhone', 'cs.productionPhone'],
             ] as const
           ).map(([k, label]) => (
             <label key={k}>
-              {label}
+              {t(label)}
               <Field value={pr[k]} onChange={(v) => dispatch({ type: 'setProduction', patch: { [k]: v } })} wide />
             </label>
           ))}
@@ -403,16 +412,16 @@ function Setup(props: { project: Project; dispatch: Dispatch<Action> }) {
 
       <section>
         <h4 className="section-title">
-          Cast <span className="count">({cast.length})</span>
+          {t('group.cast')} <span className="count">({cast.length})</span>
         </h4>
         <table className="cs-table">
           <thead>
             <tr>
-              <th className="c-narrow">ID</th>
-              <th>Character</th>
-              <th>Actor</th>
-              <th>Phone</th>
-              <th>Not available on</th>
+              <th className="c-narrow">{t('cs.id')}</th>
+              <th>{t('cs.character')}</th>
+              <th>{t('cs.actor')}</th>
+              <th>{t('cs.phone')}</th>
+              <th>{t('cs.notAvailableOn')}</th>
             </tr>
           </thead>
           <tbody>
@@ -425,12 +434,12 @@ function Setup(props: { project: Project; dispatch: Dispatch<Action> }) {
                     .filter((c) => c.elementId === el.id)
                     .map((c) => (
                       <div key={c.date + c.sheetId} className="row-warning">
-                        ⚠ {c.text}
+                        ⚠ {conflictText(c)}
                       </div>
                     ))}
                 </td>
                 <td>
-                  <Field value={el.actor ?? ''} placeholder="Actor's name" onChange={(v) => dispatch({ type: 'updateElement', elementId: el.id, patch: { actor: v } })} wide />
+                  <Field value={el.actor ?? ''} placeholder={t('cs.actorName')} onChange={(v) => dispatch({ type: 'updateElement', elementId: el.id, patch: { actor: v } })} wide />
                 </td>
                 <td>
                   <Field value={el.phone ?? ''} onChange={(v) => dispatch({ type: 'updateElement', elementId: el.id, patch: { phone: v } })} wide />
@@ -446,7 +455,7 @@ function Setup(props: { project: Project; dispatch: Dispatch<Action> }) {
             {!cast.length && (
               <tr>
                 <td colSpan={5} className="muted">
-                  No cast yet. Characters confirmed in the breakdown appear here.
+                  {t('cs.noCastYet')}
                 </td>
               </tr>
             )}
@@ -456,17 +465,17 @@ function Setup(props: { project: Project; dispatch: Dispatch<Action> }) {
 
       <section>
         <h4 className="section-title">
-          Crew <span className="count">({pr.crew.length})</span>
+          {t('cs.crew')} <span className="count">({pr.crew.length})</span>
         </h4>
         <table className="cs-table">
           <thead>
             <tr>
-              <th>Department</th>
-              <th>Role</th>
-              <th>Name</th>
-              <th>Phone</th>
-              <th className="c-narrow" title="Leave empty to use the general crew call">
-                Own call
+              <th>{t('cs.department')}</th>
+              <th>{t('cs.role')}</th>
+              <th>{t('cs.name')}</th>
+              <th>{t('cs.phone')}</th>
+              <th className="c-narrow" title={t('cs.ownCallTip')}>
+                {t('cs.ownCall')}
               </th>
               <th className="c-del" />
             </tr>
@@ -483,7 +492,7 @@ function Setup(props: { project: Project; dispatch: Dispatch<Action> }) {
                   <Field type="time" value={c.call} onChange={(v) => editCrew(c.id, { call: v })} />
                 </td>
                 <td className="c-del">
-                  <button className="ghost del" onClick={() => setCrew(pr.crew.filter((x) => x.id !== c.id))} aria-label="Remove">
+                  <button className="ghost del" onClick={() => setCrew(pr.crew.filter((x) => x.id !== c.id))} aria-label={t('tag.remove')}>
                     ×
                   </button>
                 </td>
@@ -493,15 +502,15 @@ function Setup(props: { project: Project; dispatch: Dispatch<Action> }) {
         </table>
         <div className="cs-actions">
           <button onClick={() => setCrew([...pr.crew, { id: uid(), department: '', role: '', name: '', phone: '', call: '' }])}>
-            + Add crew member
+            {t('cs.addCrew')}
           </button>
           {!pr.crew.length && (
             <button
               onClick={() =>
-                setCrew(STANDARD_CREW.map(([department, role]) => ({ id: uid(), department, role, name: '', phone: '', call: '' })))
+                setCrew(STANDARD_CREW.map(([department, role]) => ({ id: uid(), department: t(department), role: t(role), name: '', phone: '', call: '' })))
               }
             >
-              Add a standard crew list
+              {t('cs.standardCrew')}
             </button>
           )}
         </div>
@@ -509,16 +518,16 @@ function Setup(props: { project: Project; dispatch: Dispatch<Action> }) {
 
       <section>
         <h4 className="section-title">
-          Locations <span className="count">({sets.length})</span>
+          {t('cs.locations')} <span className="count">({sets.length})</span>
         </h4>
         <table className="cs-table">
           <thead>
             <tr>
-              <th>Set</th>
-              <th>Address</th>
-              <th>Parking</th>
-              <th>Nearest hospital</th>
-              <th>Notes</th>
+              <th>{t('col.set')}</th>
+              <th>{t('cs.address')}</th>
+              <th>{t('cs.parking')}</th>
+              <th>{t('cs.hospital')}</th>
+              <th>{t('category.notes')}</th>
             </tr>
           </thead>
           <tbody>
@@ -540,7 +549,7 @@ function Setup(props: { project: Project; dispatch: Dispatch<Action> }) {
             {!sets.length && (
               <tr>
                 <td colSpan={5} className="muted">
-                  No sets yet. Sets from the breakdown appear here.
+                  {t('cs.noSets')}
                 </td>
               </tr>
             )}
@@ -557,8 +566,8 @@ function Unavailable(props: { dates: string[]; onChange: (dates: string[]) => vo
     <div className="chips">
       {props.dates.map((d) => (
         <span key={d} className="chip unavailable">
-          {fromISO(d).toLocaleDateString('en-US', { day: 'numeric', month: 'short' })}
-          <button className="chip-btn no" onClick={() => props.onChange(props.dates.filter((x) => x !== d))} aria-label="Remove date">
+          {fromISO(d).toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' })}
+          <button className="chip-btn no" onClick={() => props.onChange(props.dates.filter((x) => x !== d))} aria-label={t('cs.removeDate')}>
             ×
           </button>
         </span>
@@ -571,8 +580,8 @@ function Unavailable(props: { dates: string[]; onChange: (dates: string[]) => vo
           const d = e.target.value;
           if (/^\d{4}-\d{2}-\d{2}$/.test(d) && !props.dates.includes(d)) props.onChange([...props.dates, d].sort());
         }}
-        aria-label="Add a date the actor can't shoot"
-        title="Add a date the actor can't shoot"
+        aria-label={t('cs.addDate')}
+        title={t('cs.addDate')}
       />
     </div>
   );

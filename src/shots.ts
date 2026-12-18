@@ -16,6 +16,7 @@ import {
 } from './model';
 import { runRules } from './rules';
 import { reducer } from './store';
+import { t } from './i18n';
 
 /** A shot as read from the file, before it belongs to a scene. */
 export interface ParsedShot extends Omit<Shot, 'id' | 'sheetId'> {
@@ -305,7 +306,7 @@ async function rowsFromXlsx(data: ArrayBuffer): Promise<string[][]> {
 async function rowsFromDocx(data: ArrayBuffer): Promise<string[][]> {
   const { default: JSZip } = await import('jszip');
   const xml = await (await JSZip.loadAsync(data)).file('word/document.xml')?.async('string');
-  if (!xml) throw new Error('This Word file has no document in it.');
+  if (!xml) throw new Error(t('import.noDocInDocx'));
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
   const kids = (el: Element, name: string) => Array.from(el.children).filter((c) => c.localName === name);
@@ -337,14 +338,12 @@ export async function readShotListFile(file: File): Promise<ParsedShot[]> {
   if (/\.xls[xm]$/i.test(name)) rows = await rowsFromXlsx(await file.arrayBuffer());
   else if (/\.docx$/i.test(name)) rows = await rowsFromDocx(await file.arrayBuffer());
   else if (/\.pdf$/i.test(name))
-    throw new Error('PDF shot lists lose their columns. Export the shot list as Excel (.xlsx) or Word (.docx) and import that.');
-  else if (/\.xls$/i.test(name)) throw new Error('Old Excel .xls files are not supported. Open it in Excel and save as .xlsx.');
+    throw new Error(t('import.pdfShotList'));
+  else if (/\.xls$/i.test(name)) throw new Error(t('import.oldXls'));
   else rows = rowsFromText(await file.text());
   const shots = parseShotRows(rows);
   if (!shots.length)
-    throw new Error(
-      `No shot list found in “${name}”. It needs a table with a header row naming at least two columns, such as Shot #, Shot type, Description, Talent or Location (English or Spanish).`,
-    );
+    throw new Error(t('import.noShotList', { name }));
   return shots;
 }
 

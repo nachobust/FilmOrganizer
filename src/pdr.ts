@@ -15,6 +15,7 @@
 // A day the user arranged by hand keeps their order (see sequenceManual).
 
 import { SHOT_TYPES, shootDayNumbers, uid, type PdrSettings, type PlanItem, type Project, type Shot } from './model';
+import { t } from './i18n';
 
 /** A shot ready for sequencing: scenes without a shot list stand in as one shot each. */
 export interface PdrShot extends Shot {
@@ -381,11 +382,11 @@ export function planWarnings(rows: PdrRow[]): PlanWarning[] {
   rows.forEach((r, i) => {
     const prev = rows[i - 1];
     if (r.pinned && prev?.end !== undefined && r.start !== undefined && r.start < prev.end)
-      out.push({ row: i, text: `Starts at ${fmtClock(r.start)}, before the row above ends (${fmtClock(prev.end)}).` });
+      out.push({ row: i, text: t('pdr.warnOverlap', { start: fmtClock(r.start), end: fmtClock(prev.end) }) });
     if (r.kind === 'move') movedSince = true;
     if (!r.shot) return;
     if (lastShot && lastShot.location && r.shot.location && lastShot.location !== r.shot.location && !movedSince)
-      out.push({ row: i, text: `No company move between ${lastShot.location} and ${r.shot.location}.` });
+      out.push({ row: i, text: t('pdr.warnNoMove', { from: lastShot.location, to: r.shot.location }) });
     lastShot = r.shot;
     movedSince = false;
   });

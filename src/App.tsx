@@ -8,11 +8,11 @@ import ScheduleView, { type ScheduleNav } from './components/ScheduleView';
 import SidePanel from './components/SidePanel';
 import { UpdateBanner, UpdateSettingsModal } from './components/Updates';
 import WhatsNewModal, { markWhatsNewSeen, shouldShowWhatsNew } from './components/WhatsNew';
+import LanguageModal from './components/LanguageModal';
 import { exportJSON, exportPDF, exportXLSX } from './export';
 import { importLegacyBoard, importScript, importScriptFile, NoScenesError, projectFromBrief } from './importers';
 import {
   formatEighths,
-  GROUP_LABELS,
   newProject,
   shootDayNumbers,
   toISO,
@@ -20,6 +20,7 @@ import {
   type Project,
 } from './model';
 import { askConfirm, isDesktop } from './platform';
+import { LANGUAGES, language, loadLanguageChoice, saveLanguageChoice, setLanguage, t, tn } from './i18n';
 import { checkForUpdate, loadUpdateSettings, saveUpdateSettings } from './updates';
 import { runRules } from './rules';
 import { attachShotList, projectFromShotList, readShotListFile, SHOT_LIST_ACCEPT } from './shots';
@@ -33,10 +34,7 @@ type AIDialog =
   | { kind: 'settings'; back?: AIDialog }
   | { kind: 'run'; sheetIds: string[] }
   | { kind: 'brief'; title: string; text: string };
-const TOGGLES: [ColumnGroup, string][] = [
-  ...(Object.entries(GROUP_LABELS) as [CategoryGroup, string][]),
-  ['extra', 'Extra fields'],
-];
+const TOGGLES: ColumnGroup[] = ['cast', 'people', 'art', 'camera', 'other', 'extra'];
 const SAMPLE = 'samples/The Lighthouse Keeper.fdx';
 
 /** Opens the schedule on the first shooting day, or today when nothing is scheduled. */
@@ -89,6 +87,15 @@ export default function App() {
   const [pdrDay, setPdrDay] = useState<PdrDay | null>(null);
   const [callDate, setCallDate] = useState<string | null>(null);
   const [whatsNew, setWhatsNew] = useState(() => shouldShowWhatsNew(loadSaved() !== null));
+  // Interface language: "auto" follows the computer. Changing it redraws every screen (see the key below).
+  const [langChoice, setLangChoice] = useState(loadLanguageChoice);
+  const [lang, setLang] = useState(language);
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const chooseLanguage = (choice: string) => {
+    saveLanguageChoice(choice);
+    setLangChoice(choice);
+    setLang(setLanguage(choice));
+  };
   // On opening, a project from last time is offered rather than silently reopened.
   const [welcome, setWelcome] = useState(() => {
     const p = loadSaved();
@@ -151,7 +158,7 @@ export default function App() {
   }, [project.sheets, project.schedule]);
 
   const replaceProject = useCallback(
-    async (next: Project, confirmText = 'Replace the current project? Export it first if you want to keep it.') => {
+    async (next: Project, confirmText = t('app.confirmReplace')) => {
       if (project.sheets.length && !(await askConfirm(confirmText))) return false;
       dispatch({ type: 'load', project: next });
       setSelectedId(next.sheets[0]?.id ?? null);
@@ -183,7 +190,6 @@ export default function App() {
   const openShotList = async (file: File, date: string | null) => {
     try {
       const shots = await readShotListFile(file);
-      const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
       if (date === null) {
         // A shot list is a shoot: it opens as that day's shooting plan, dated today until the user sets the date.
         const next = projectFromShotList(file.name.replace(/\.[^.]+$/, ''), shots, toISO(new Date()));
@@ -192,7 +198,9 @@ export default function App() {
         setPdrDay(days[0] ?? null);
         setTab('pdr');
         setNotice(
-          `Imported ${plural(shots.length, 'shot')} as ${days.length > 1 ? `${days.length} shooting days` : 'a shooting day'}. Set the real shoot date in "Shoot date" above the plan.`,
+          days.length > 1
+            ? t('app.shotListImportedDays', { shots: tn('count.shots', shots.length), days: days.length })
+            : t('app.shotListImportedDay', { shots: tn('count.shots', shots.length) }),
         );
         return;
       }
@@ -202,12 +210,12 @@ export default function App() {
       setTab('pdr');
       setError('');
       setNotice(
-        `Added ${plural(shots.length, 'shot')} to this day: ${[
-          matched && `${plural(matched, 'scene')} matched by number or set`,
-          created && `${plural(created, 'new scene')}`,
-        ]
-          .filter(Boolean)
-          .join(', ')}.`,
+        t('app.shotListAdded', {
+          shots: tn('count.shots', shots.length),
+          details: [matched && tn('app.shotListMatched', matched), created && tn('app.shotListCreated', created)]
+            .filter(Boolean)
+            .join(t('app.listSeparator')),
+        }),
       );
     } catch (e) {
       fail(e);
@@ -221,14 +229,14 @@ export default function App() {
       const p = validateProject(data);
       if (p) return void (await replaceProject(p));
       const imported = importLegacyBoard(project, data);
-      if (!imported) throw new Error('This is not a FilmOrganizer project or strip board file.');
+      if (!imported) throw new Error(t('app.notAProject'));
       const merged =
         project.sheets.length === 0 && project.title === 'Untitled'
           ? { ...imported, title: file.name.replace(/\.json$/i, '').replace(/[-_]+/g, ' ') }
           : imported;
       if (
         stats.scheduled &&
-        !(await askConfirm('Load this strip board? It replaces the current schedule; scenes are matched by number.'))
+        !(await askConfirm(t('app.confirmStripBoard')))
       )
         return;
       dispatch({ type: 'load', project: merged });
@@ -245,7 +253,7 @@ export default function App() {
     if (/\.json$/i.test(file.name)) return void openProject(file);
     if (/\.(xlsx|xlsm|tsv)$/i.test(file.name)) return void openShotList(file, null);
     if (/\.(pdf|docx|fdx|fountain|txt|md)$/i.test(file.name)) return void openScript(file);
-    setError(`“${file.name}” can't be opened here. Drop a project (.json), a shot list (.xlsx) or a script (.pdf, .docx, .fdx, .fountain, .txt).`);
+    setError(t('app.cantOpenDropped', { name: file.name }));
   };
   const dropRef = useRef(openDropped);
   dropRef.current = openDropped;
@@ -300,7 +308,7 @@ export default function App() {
 
   const runExport = async (label: string, fn: (p: Project) => void | Promise<void>) => {
     exportMenu.current?.removeAttribute('open');
-    setBusy(`Exporting ${label}…`);
+    setBusy(t('app.exporting', { what: label }));
     try {
       await fn(project);
     } catch (e) {
@@ -317,8 +325,8 @@ export default function App() {
     dispatch({ type: 'load', project: next });
     setNotice(
       added
-        ? `Rules added ${added} suggestion${added === 1 ? '' : 's'} in ${scenes} scene${scenes === 1 ? '' : 's'}. Accept or reject them in the table.`
-        : 'Rules found nothing new. Elements already tagged or rejected are not suggested again.',
+        ? t('app.rulesAdded', { suggestions: tn('count.suggestions', added), scenes: tn('count.scenes', scenes) })
+        : t('app.rulesNothing'),
     );
   };
 
@@ -328,8 +336,8 @@ export default function App() {
   };
 
   const aiLabel = aiSettings.provider
-    ? `${PROVIDERS[aiSettings.provider].label.replace(/ \(.*\)$/, '')} · ${providerSettings(aiSettings, aiSettings.provider).model || 'no model'}`
-    : 'off';
+    ? `${PROVIDERS[aiSettings.provider].label.replace(/ \(.*\)$/, '')} · ${providerSettings(aiSettings, aiSettings.provider).model || t('app.noModel')}`
+    : t('app.off');
 
   const toggle = (g: ColumnGroup) =>
     setVisible((v) => {
@@ -342,12 +350,13 @@ export default function App() {
   const selected = project.sheets.find((s) => s.id === selectedId) ?? null;
 
   return (
-    <div className="app">
+    // key: a new language redraws every screen, including rows that only redraw when their data changes.
+    <div className="app" key={lang}>
       {dropping && (
         <div className="drop-overlay" aria-hidden>
           <div>
-            <b>Drop to open</b>
-            <span>A project (.json), a shot list (.xlsx) or a script (.pdf, .docx, .fdx, .fountain, .txt)</span>
+            <b>{t('app.dropTitle')}</b>
+            <span>{t('app.dropText')}</span>
           </div>
         </div>
       )}
@@ -357,59 +366,56 @@ export default function App() {
           className="title-input"
           value={project.title}
           onChange={(e) => dispatch({ type: 'setTitle', title: e.target.value })}
-          aria-label="Project title"
+          aria-label={t('app.projectTitle')}
         />
         <span className="undo-redo">
-          <button className="ghost" onClick={undo} disabled={!history.past.length} title="Undo (Ctrl+Z)" aria-label="Undo">
+          <button className="ghost" onClick={undo} disabled={!history.past.length} title={t('app.undoTip')} aria-label={t('app.undo')}>
             ↶
           </button>
-          <button className="ghost" onClick={redo} disabled={!history.future.length} title="Redo (Ctrl+Y)" aria-label="Redo">
+          <button className="ghost" onClick={redo} disabled={!history.future.length} title={t('app.redoTip')} aria-label={t('app.redo')}>
             ↷
           </button>
         </span>
         <nav className="view-tabs">
           <button className={tab === 'breakdown' ? 'active' : ''} onClick={() => setTab('breakdown')}>
-            Breakdown
+            {t('tab.breakdown')}
           </button>
           <button className={tab === 'schedule' ? 'active' : ''} onClick={() => setTab('schedule')}>
-            Schedule
+            {t('tab.schedule')}
           </button>
-          <button className={tab === 'pdr' ? 'active' : ''} onClick={() => setTab('pdr')} title="Shooting plan per day">
-            Shooting plan
+          <button className={tab === 'pdr' ? 'active' : ''} onClick={() => setTab('pdr')} title={t('tab.pdrTip')}>
+            {t('tab.pdr')}
           </button>
-          <button className={tab === 'callsheet' ? 'active' : ''} onClick={() => setTab('callsheet')} title="Call sheet per shooting day, and cast, crew and locations">
-            Call sheet
+          <button className={tab === 'callsheet' ? 'active' : ''} onClick={() => setTab('callsheet')} title={t('tab.callsheetTip')}>
+            {t('tab.callsheet')}
           </button>
         </nav>
         <span className="spacer" />
         {busy && <span className="muted">{busy}</span>}
         <button className="primary" onClick={() => scriptInput.current?.click()}>
-          Import script
+          {t('app.importScript')}
         </button>
-        <button onClick={() => pickShotList(null)} title="Excel, Word table or tab-separated text">
-          Import shot list
+        <button onClick={() => pickShotList(null)} title={t('app.importShotListTip')}>
+          {t('app.importShotList')}
         </button>
-        <button
-          onClick={() => projectInput.current?.click()}
-          title="A FilmOrganizer project or strip board (.json), or a script or brief"
-        >
-          Open…
+        <button onClick={() => projectInput.current?.click()} title={t('app.openTip')}>
+          {t('app.open')}
         </button>
         <details className="menu" ref={exportMenu}>
-          <summary>Export ▾</summary>
+          <summary>{t('app.export')}</summary>
           <div className="menu-items">
-            <button onClick={() => runExport('Excel', exportXLSX)} disabled={!project.sheets.length}>
-              Excel workbook <span className="muted">.xlsx</span>
+            <button onClick={() => runExport(t('app.exportWhatExcel'), exportXLSX)} disabled={!project.sheets.length}>
+              {t('app.exportExcel')} <span className="muted">.xlsx</span>
             </button>
-            <button onClick={() => runExport('PDF', exportPDF)} disabled={!project.sheets.length}>
-              PDF breakdown, calendar & stripboard <span className="muted">.pdf</span>
+            <button onClick={() => runExport(t('app.exportWhatPdf'), exportPDF)} disabled={!project.sheets.length}>
+              {t('app.exportPdf')} <span className="muted">.pdf</span>
             </button>
-            <button onClick={() => runExport('project', exportJSON)}>
-              Project file <span className="muted">.json</span>
+            <button onClick={() => runExport(t('app.exportWhatProject'), exportJSON)}>
+              {t('app.exportProject')} <span className="muted">.json</span>
             </button>
           </div>
         </details>
-        <button onClick={() => replaceProject(newProject('Untitled'))}>New</button>
+        <button onClick={() => replaceProject(newProject('Untitled'))}>{t('app.new')}</button>
         <input
           ref={scriptInput}
           type="file"
@@ -448,31 +454,31 @@ export default function App() {
 
       {tab === 'breakdown' && (
         <div className="toolbar">
-          <input className="search" placeholder="Filter scenes or elements…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <input className="search" placeholder={t('app.filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />
           <div className="toggles">
-            {TOGGLES.map(([g, label]) => (
+            {TOGGLES.map((g) => (
               <button key={g} className={`pill ${visible.has(g) ? 'on' : ''}`} onClick={() => toggle(g)}>
-                {label}
+                {t(`group.${g}`)}
               </button>
             ))}
           </div>
           <span className="spacer" />
           <details className="menu" ref={suggestMenu}>
-            <summary>Suggest elements ▾</summary>
+            <summary>{t('app.suggest')}</summary>
             <div className="menu-items">
-              <div className="menu-label">Rules · offline, instant</div>
+              <div className="menu-label">{t('app.suggestRules')}</div>
               <button onClick={() => runRuleBreakdown()} disabled={!project.sheets.length}>
-                All scenes
+                {t('app.allScenes')}
               </button>
               <button onClick={() => runRuleBreakdown([selectedId!])} disabled={!selectedId}>
-                Selected scene
+                {t('app.selectedScene')}
               </button>
-              <div className="menu-label">AI · {aiLabel}</div>
+              <div className="menu-label">{t('app.suggestAI', { ai: aiLabel })}</div>
               <button onClick={() => openAI(project.sheets.map((s) => s.id))} disabled={!project.sheets.length}>
-                All scenes…
+                {t('app.allScenesAI')}
               </button>
               <button onClick={() => openAI([selectedId!])} disabled={!selectedId}>
-                Selected scene…
+                {t('app.selectedSceneAI')}
               </button>
               <button
                 onClick={() => {
@@ -480,18 +486,18 @@ export default function App() {
                   setAIDialog({ kind: 'settings' });
                 }}
               >
-                AI settings…
+                {t('app.aiSettingsMenu')}
               </button>
             </div>
           </details>
-          <button onClick={() => dispatch({ type: 'addSheet', afterId: selectedId ?? undefined })}>+ Add scene</button>
+          <button onClick={() => dispatch({ type: 'addSheet', afterId: selectedId ?? undefined })}>{t('app.addScene')}</button>
           {stats.pending > 0 && (
             <button
               onClick={async () =>
-                (await askConfirm(`Accept all ${stats.pending} suggestions in every scene?`)) && dispatch({ type: 'acceptAll' })
+                (await askConfirm(tn('app.confirmAcceptAll', stats.pending))) && dispatch({ type: 'acceptAll' })
               }
             >
-              Accept all suggestions
+              {t('app.acceptAll')}
             </button>
           )}
         </div>
@@ -508,10 +514,9 @@ export default function App() {
 
       {saveFailed && (
         <div className="error" role="alert">
-          Your latest changes are not saved: there is no room left to store this project on this computer. Export the
-          project file now to keep them.{' '}
-          <button className="primary" onClick={() => runExport('project', exportJSON)}>
-            Export project file
+          {t('app.saveFailed')}{' '}
+          <button className="primary" onClick={() => runExport(t('app.exportWhatProject'), exportJSON)}>
+            {t('app.exportProjectFile')}
           </button>
         </div>
       )}
@@ -573,18 +578,18 @@ export default function App() {
           <>
             {project.sheets.length === 0 ? (
               <div className="empty">
-                <h2>Start a breakdown</h2>
-                <p>Import a screenplay (PDF, Word .docx, Final Draft .fdx, Fountain or plain text) and every scene becomes a row you can break down. A creative brief or treatment without scene headings can be broken down into scenes with AI.</p>
-                <p>Already have a shot list? Import it instead (Excel, or a table in Word or text): it opens straight as a timed shooting plan you can edit and export to Excel.</p>
+                <h2>{t('empty.title')}</h2>
+                <p>{t('empty.script')}</p>
+                <p>{t('empty.shotList')}</p>
                 <div className="empty-actions">
                   <button className="primary" onClick={() => scriptInput.current?.click()}>
-                    Import script
+                    {t('app.importScript')}
                   </button>
                   <button className="primary" onClick={() => pickShotList(null)}>
-                    Import shot list
+                    {t('app.importShotList')}
                   </button>
-                  <button onClick={loadSample}>Load sample script</button>
-                  <button onClick={() => dispatch({ type: 'addSheet' })}>Start with a blank scene</button>
+                  <button onClick={loadSample}>{t('empty.sample')}</button>
+                  <button onClick={() => dispatch({ type: 'addSheet' })}>{t('empty.blank')}</button>
                 </div>
               </div>
             ) : (
@@ -604,34 +609,36 @@ export default function App() {
       </main>
 
       <footer className="statusbar">
-        <span>{project.sheets.length} scenes</span>
-        <span>{formatEighths(stats.eighths) || '0'} pages</span>
+        <span>{tn('status.scenes', project.sheets.length)}</span>
+        <span>{t('status.pages', { pages: formatEighths(stats.eighths) || '0' })}</span>
+        <span>{t('status.reviewed', { done: stats.reviewed, total: project.sheets.length })}</span>
+        <span className={stats.pending ? 'warn' : ''}>{tn('status.pending', stats.pending)}</span>
         <span>
-          {stats.reviewed}/{project.sheets.length} reviewed
-        </span>
-        <span className={stats.pending ? 'warn' : ''}>{stats.pending} suggestions pending</span>
-        <span>
-          {stats.scheduled}/{project.sheets.length} scheduled · {stats.days} shooting days
+          {t('status.scheduled', { done: stats.scheduled, total: project.sheets.length, days: tn('count.shootingDays', stats.days) })}
         </span>
         <span className="spacer" />
         <button className="link" onClick={() => setWhatsNew(true)}>
-          What's new
+          {t('status.whatsNew')}
         </button>
         {isDesktop && (
-          <button className="link" onClick={() => setUpdatesOpen(true)} title="Optional check for new versions">
-            Updates: {updateCheck ? 'on' : 'off'}
+          <button className="link" onClick={() => setUpdatesOpen(true)} title={t('status.updatesTip')}>
+            {t('status.updates', { state: updateCheck ? t('app.on') : t('app.off') })}
           </button>
         )}
-        <button className="link" onClick={() => setAIDialog({ kind: 'settings' })} title="AI settings">
-          AI: {aiLabel}
+        <button className="link" onClick={() => setAIDialog({ kind: 'settings' })} title={t('status.aiTip')}>
+          {t('status.ai', { ai: aiLabel })}
+        </button>
+        <button className="link" onClick={() => setLanguageOpen(true)} title={t('status.languageTip')}>
+          {t('status.language', { language: LANGUAGES.find((l) => l.code === lang)?.name ?? lang })}
         </button>
         {saveFailed ? (
-          <span className="warn">Not saved: export the project file</span>
+          <span className="warn">{t('status.notSaved')}</span>
         ) : (
-          <span className="muted">Saved in this browser automatically</span>
+          <span className="muted">{t('status.saved')}</span>
         )}
       </footer>
 
+      {languageOpen && <LanguageModal choice={langChoice} onChoose={chooseLanguage} onClose={() => setLanguageOpen(false)} />}
       {updatesOpen && (
         <UpdateSettingsModal
           enabled={updateCheck}
@@ -643,18 +650,18 @@ export default function App() {
       {welcome && !whatsNew && (
         <div className="modal-overlay">
           <div className="modal" role="dialog" aria-labelledby="welcome-title">
-            <h3 id="welcome-title">Welcome back</h3>
+            <h3 id="welcome-title">{t('welcome.title')}</h3>
             <p className="modal-text">
-              Your last project is saved on this computer
               {savedAt()
-                ? `, last changed ${new Date(savedAt()!).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`
-                : ''}
-              .
-              FilmOrganizer saves as you work, so there is nothing to save before closing.
+                ? t('welcome.savedAt', {
+                    when: new Date(savedAt()!).toLocaleString(lang === 'en' ? 'en-GB' : lang, { dateStyle: 'medium', timeStyle: 'short' }),
+                  })
+                : t('welcome.saved')}{' '}
+              {t('welcome.autosave')}
             </p>
             <div className="welcome-actions">
               <button className="primary" autoFocus onClick={() => setWelcome(false)}>
-                Continue with “{project.title || 'Untitled'}”
+                {t('welcome.continue', { title: project.title || 'Untitled' })}
               </button>
               <button
                 onClick={() => {
@@ -662,15 +669,15 @@ export default function App() {
                   projectInput.current?.click();
                 }}
               >
-                Open a project file…
+                {t('welcome.open')}
               </button>
               <button
                 onClick={async () => {
                   setWelcome(false);
-                  await replaceProject(newProject('Untitled'), 'Start a new project? The current one stays only if you exported it as a project file.');
+                  await replaceProject(newProject('Untitled'), t('welcome.confirmNew'));
                 }}
               >
-                New project
+                {t('welcome.new')}
               </button>
             </div>
           </div>
@@ -706,7 +713,7 @@ export default function App() {
             setAIDialog(null);
             setTab('breakdown');
             setNotice(
-              `AI proposed ${scenes.length} scene${scenes.length === 1 ? '' : 's'} from “${aiDialog.title}”. Review each row: characters, key shots and risks are suggestions to accept or reject.`,
+              t('app.briefDone', { scenes: tn('count.scenes', scenes.length), title: aiDialog.title }),
             );
           }}
           onOpenSettings={() => setAIDialog({ kind: 'settings', back: aiDialog })}

@@ -5,6 +5,7 @@
 
 import type { Para } from './importers';
 import { parasFromLayout, type Line } from './pdf-import';
+import { t } from './i18n';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
@@ -43,10 +44,10 @@ async function readParagraphs(data: ArrayBuffer): Promise<WordPara[]> {
   try {
     zip = await JSZip.loadAsync(data);
   } catch {
-    throw new Error('This is not a valid Word .docx file. Older .doc files must be saved as .docx first.');
+    throw new Error(t('import.badDocx'));
   }
   const docXml = await zip.file('word/document.xml')?.async('string');
-  if (!docXml) throw new Error('This Word file has no document content.');
+  if (!docXml) throw new Error(t('import.emptyDocx'));
   const parse = (xml: string) => new DOMParser().parseFromString(xml, 'application/xml');
 
   // Style id → { name, indent } so styled paragraphs inherit their style's indent.
@@ -59,7 +60,7 @@ async function readParagraphs(data: ArrayBuffer): Promise<WordPara[]> {
     }
 
   const body = parse(docXml).getElementsByTagNameNS(W, 'body')[0];
-  if (!body) throw new Error('This Word file has no document content.');
+  if (!body) throw new Error(t('import.emptyDocx'));
   const out: WordPara[] = [];
   for (const p of Array.from(body.getElementsByTagNameNS(W, 'p'))) {
     let text = '';
@@ -86,7 +87,7 @@ async function readParagraphs(data: ArrayBuffer): Promise<WordPara[]> {
 /** Word paragraphs as screenplay paragraphs, or as Fountain-style text when the file has no layout to go on. */
 export async function parseDocx(data: ArrayBuffer): Promise<{ paras: Para[] } | { fountain: string }> {
   const word = await readParagraphs(data);
-  if (!word.length) throw new Error('This Word file is empty.');
+  if (!word.length) throw new Error(t('import.blankDocx'));
   const hinted = word.filter((w) => w.hint).length;
   const indents = new Set(word.map((w) => Math.round(w.indent / 18)));
 
