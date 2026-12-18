@@ -5,6 +5,7 @@
 
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { Para } from './importers';
+import { t } from './i18n';
 
 export interface Line {
   text: string;
@@ -93,7 +94,7 @@ function leftMargin(lines: Line[]): number {
 export async function parsePDF(data: ArrayBuffer): Promise<Para[]> {
   const { lines } = await readLines(data);
   if (!lines.length)
-    throw new Error('This PDF has no readable text. It may be a scan; export the script as a text PDF or .fdx.');
+    throw new Error(t('import.scannedPdf'));
   return parasFromLayout(lines, true);
 }
 

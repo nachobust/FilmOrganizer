@@ -9,10 +9,14 @@ import {
   type Sheet,
 } from '../model';
 import type { Action } from '../store';
+import { categoryName, t, type MessageKey } from '../i18n';
+
+/** Sheet fields with a column title in the language files (`col.<field>`). */
+type ColumnKey = keyof Sheet & { [K in MessageKey]: K extends `col.${infer C}` ? C : never }[MessageKey];
 
 export interface FieldCol {
-  key: keyof Sheet;
-  label: string;
+  /** The column title is the `col.<key>` text in the language files. */
+  key: ColumnKey;
   width: number;
   sticky?: boolean;
   list?: string;
@@ -20,38 +24,36 @@ export interface FieldCol {
 }
 
 export const SCENE_COLS: FieldCol[] = [
-  { key: 'sheetNumber', label: 'Sheet', width: 54, sticky: true },
-  { key: 'scenes', label: 'Scene', width: 60, sticky: true },
-  { key: 'intExt', label: 'I/E', width: 74, sticky: true, list: 'dl-intext', upper: true },
-  { key: 'set', label: 'Set', width: 190, sticky: true, upper: true },
-  { key: 'dayNight', label: 'D/N', width: 86, list: 'dl-daynight', upper: true },
-  { key: 'pages', label: 'Pages', width: 62 },
-  { key: 'synopsis', label: 'Synopsis', width: 240 },
-  { key: 'scriptDay', label: 'Script Day', width: 70 },
-  { key: 'location', label: 'Location', width: 160 },
-  { key: 'scriptPage', label: 'Pg', width: 46 },
-  { key: 'timing', label: 'Est. Time', width: 70 },
+  { key: 'sheetNumber', width: 54, sticky: true },
+  { key: 'scenes', width: 60, sticky: true },
+  { key: 'intExt', width: 74, sticky: true, list: 'dl-intext', upper: true },
+  { key: 'set', width: 190, sticky: true, upper: true },
+  { key: 'dayNight', width: 86, list: 'dl-daynight', upper: true },
+  { key: 'pages', width: 62 },
+  { key: 'synopsis', width: 240 },
+  { key: 'scriptDay', width: 70 },
+  { key: 'location', width: 160 },
+  { key: 'scriptPage', width: 46 },
+  { key: 'timing', width: 70 },
 ];
 
 export const EXTRA_COLS: FieldCol[] = [
-  { key: 'sequence', label: 'Sequence', width: 80 },
-  { key: 'episode', label: 'Episode', width: 70 },
-  { key: 'misc1', label: 'Misc 1', width: 110 },
-  { key: 'misc2', label: 'Misc 2', width: 110 },
-  { key: 'misc3', label: 'Misc 3', width: 110 },
-  { key: 'misc4', label: 'Misc 4', width: 110 },
+  { key: 'sequence', width: 80 },
+  { key: 'episode', width: 70 },
+  { key: 'misc1', width: 110 },
+  { key: 'misc2', width: 110 },
+  { key: 'misc3', width: 110 },
+  { key: 'misc4', width: 110 },
 ];
 
 const STATUS_W = 34;
 
-const SOURCE_LABEL = { user: 'Tagged by you', import: 'From the script import', rules: 'Suggested by rules', ai: 'Suggested by AI' };
-
 /** Tooltip saying where a tag came from and the script text behind it. */
-function tagTitle(t: Sheet['tags'][number]): string {
-  const origin = t.source === 'ai' && t.by ? `Suggested by ${t.by}` : SOURCE_LABEL[t.source];
-  const rule = t.source === 'rules' && t.by ? ` (${t.by})` : '';
-  return `${origin}${rule}${t.quote ? `
-“${t.quote}”` : ''}`;
+function tagTitle(tag: Sheet['tags'][number]): string {
+  const origin = tag.source === 'ai' && tag.by ? t('tag.byAI', { by: tag.by }) : t(`tag.${tag.source}`);
+  const rule = tag.source === 'rules' && tag.by ? ` (${tag.by})` : '';
+  return `${origin}${rule}${tag.quote ? `
+“${tag.quote}”` : ''}`;
 }
 const CAT_W = 190;
 
@@ -134,29 +136,29 @@ function ChipCell(props: {
   };
   return (
     <div className="chips">
-      {tags.map((t) => {
-        const el = elMap.get(t.elementId)!;
+      {tags.map((tag) => {
+        const el = elMap.get(tag.elementId)!;
         const ids = { sheetId: sheet.id, elementId: el.id };
         return (
           <span
             key={el.id}
-            className={`chip ${t.state}`}
+            className={`chip ${tag.state}`}
             style={{ '--c': category.color } as CSSProperties}
-            title={tagTitle(t)}
+            title={tagTitle(tag)}
           >
-            {t.source === 'ai' && t.state === 'suggested' && <span className="chip-src">AI</span>}
+            {tag.source === 'ai' && tag.state === 'suggested' && <span className="chip-src">AI</span>}
             <span className="chip-label">{elementLabel(el)}</span>
-            {t.state === 'suggested' ? (
+            {tag.state === 'suggested' ? (
               <>
-                <button className="chip-btn ok" title="Accept" onClick={() => dispatch({ type: 'acceptTag', ...ids })}>
+                <button className="chip-btn ok" title={t('tag.accept')} onClick={() => dispatch({ type: 'acceptTag', ...ids })}>
                   ✓
                 </button>
-                <button className="chip-btn no" title="Reject" onClick={() => dispatch({ type: 'rejectTag', ...ids })}>
+                <button className="chip-btn no" title={t('tag.reject')} onClick={() => dispatch({ type: 'rejectTag', ...ids })}>
                   ✕
                 </button>
               </>
             ) : (
-              <button className="chip-btn" title="Remove" onClick={() => dispatch({ type: 'removeTag', ...ids })}>
+              <button className="chip-btn" title={t('tag.remove')} onClick={() => dispatch({ type: 'removeTag', ...ids })}>
                 ×
               </button>
             )}
@@ -202,7 +204,7 @@ const Row = memo(function Row(props: RowProps) {
       <td className="sticky status-cell" style={{ left: 0, ...tint }}>
         <button
           className={`status ${sheet.reviewed ? 'reviewed' : pending ? 'pending' : ''}`}
-          title={sheet.reviewed ? 'Reviewed (click to reopen)' : pending ? 'Has suggestions to review' : 'Mark as reviewed'}
+          title={sheet.reviewed ? t('row.reviewed') : pending ? t('row.pending') : t('row.markReviewed')}
           onClick={() => update({ reviewed: !sheet.reviewed })}
         >
           {sheet.reviewed ? '✓' : pending ? '●' : ''}
@@ -281,13 +283,13 @@ export default function BreakdownTable(props: {
                 className={`${col.sticky ? 'sticky' : ''} ${c === lastSticky ? 'sticky-edge' : ''}`}
                 style={col.sticky ? { left: stickyLeft[c] } : undefined}
               >
-                {col.label}
+                {t(`col.${col.key}`)}
               </th>
             ))}
             {categories.map((cat) => (
               <th key={cat.id} className="cat-th">
                 <span className="dot" style={{ background: cat.color }} />
-                {cat.name}
+                {categoryName(cat)}
               </th>
             ))}
           </tr>

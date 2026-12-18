@@ -5,6 +5,8 @@
 export const APP_VERSION = __APP_VERSION__;
 export const DOWNLOAD_PAGE = 'https://filmorganizer.vercel.app';
 const LATEST_RELEASE = 'https://api.github.com/repos/nachobust/FilmOrganizer/releases/latest';
+import { t } from './i18n';
+
 const KEY = 'filmorganizer.updateCheck';
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -71,10 +73,10 @@ export async function latestVersion(fetchFn: typeof fetch = fetch): Promise<stri
   try {
     res = await fetchFn(LATEST_RELEASE, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
   } catch {
-    throw new Error('GitHub could not be reached. Check the internet connection.');
+    throw new Error(t('updates.offline'));
   }
-  if (!res.ok) throw new Error(`GitHub answered with an error (${res.status}). Try again in a few minutes.`);
+  if (!res.ok) throw new Error(t('updates.httpError', { status: res.status }));
   const tag = String((await res.json()).tag_name ?? '').replace(/^v/i, '');
-  if (!/^\d+\.\d+/.test(tag)) throw new Error('GitHub did not report a version.');
+  if (!/^\d+\.\d+/.test(tag)) throw new Error(t('updates.noVersion'));
   return tag;
 }

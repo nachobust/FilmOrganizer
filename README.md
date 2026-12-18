@@ -44,6 +44,33 @@ Projects are saved automatically (in the app, or in the browser for the web vers
 
 The app sends nothing over the internet unless you use an online AI provider, or turn on the desktop app's optional update check (**Updates** in the status bar, off by default), which asks GitHub for the latest version number once a day.
 
+## Languages
+
+The app's interface is in English. It follows your computer's language when a translation for it exists, and you can pick a language by hand under **Language** in the status bar. Translations are welcome: see below.
+
+### Translating the app
+
+Every text the app shows is in one file per language in [`src/locales/`](src/locales). `en.json` is the English original; each translation is a copy of it named after its [language code](https://en.wikipedia.org/wiki/IETF_language_tag), such as `zh-CN.json` (Simplified Chinese) or `pt-BR.json`.
+
+**To translate, you only edit that JSON file.** Each line is a name on the left and a text on the right. Leave the name alone and fill in the text:
+
+```json
+"tab.schedule": "日程",
+"app.exporting": "正在导出 {what}…",
+"count.scenes_other": "{count} 场"
+```
+
+- **Empty texts show in English**, so a translation can be done a bit at a time and sent in parts.
+- Keep anything in `{braces}` exactly as it is (it is replaced by a number, name or date) and keep symbols such as `▾`, `…` and `+`. A test checks the braces.
+- `_language` at the top is the language's own name, as it appears in the menu (for example `简体中文`).
+- Texts that depend on a number end in `_one`, `_other` and so on. Each file only has the forms its language uses; Chinese has just `_other`.
+- To see your work, run the app (see **Run locally**) and choose the language under **Language** in the status bar. The menu shows how much is translated.
+- Then open a pull request with the file, or attach it to an issue if you'd rather not use git.
+
+To **start a new language**, run `npm run i18n:sync -- fr` (with its code instead of `fr`): it creates the file with every text empty. When new texts are added to `en.json`, `npm run i18n:sync` adds them to every translation.
+
+Not translated through these files: the PDF and Excel exports (they stay in English, apart from the shooting plan's own English/Spanish label option), the "What's new" release notes, and the keyword lists the offline breakdown uses to read scripts.
+
 ## Run locally
 
 Requires Node.js 22+.

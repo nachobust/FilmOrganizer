@@ -13,9 +13,10 @@ import {
   type Project,
   type Sheet,
 } from '../model';
-import { scheduleConflicts, type Conflict } from '../callsheet';
+import { conflictShort, conflictText, scheduleConflicts, type Conflict } from '../callsheet';
 import type { Action } from '../store';
 import { askConfirm } from '../platform';
+import { dateLocale, t, tn } from '../i18n';
 
 export interface ScheduleNav {
   mode: 'month' | 'week';
@@ -23,15 +24,15 @@ export interface ScheduleNav {
   date: string;
 }
 
-const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleString('en-US', { month: 'long' }));
-const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
-const fmtShort = (d: Date) => d.toLocaleString('en-US', { day: 'numeric', month: 'short' });
-const pagesLabel = (eighths: number) => `${formatEighths(eighths) || '0'} pgs`;
+const months = () => Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleString(dateLocale(), { month: 'long' }));
+const weekdays = () => [t('day.mon'), t('day.tue'), t('day.wed'), t('day.thu'), t('day.fri'), t('day.sat'), t('day.sun')];
+const fmtShort = (d: Date) => d.toLocaleString(dateLocale(), { day: 'numeric', month: 'short' });
+const pagesLabel = (eighths: number) => t('sched.pgs', { pages: formatEighths(eighths) || '0' });
 
 function castIds(sheet: Sheet, elMap: Map<string, BreakdownElement>): number[] {
   return sheet.tags
-    .filter((t) => t.state === 'confirmed')
-    .map((t) => elMap.get(t.elementId)?.castId)
+    .filter((tag) => tag.state === 'confirmed')
+    .map((tag) => elMap.get(tag.elementId)?.castId)
     .filter((n): n is number => n !== undefined)
     .sort((a, b) => a - b);
 }
@@ -42,7 +43,7 @@ function Legend() {
       {STRIP_KINDS.map((k) => (
         <span key={k.key} className="legend-item">
           <span className="swatch" style={{ background: k.bg }} />
-          {k.label}
+          {t(`strip.${k.key}`)}
         </span>
       ))}
     </div>
@@ -72,8 +73,8 @@ function SceneModal(props: {
   const set = (patch: Partial<Draft>) => setD({ ...d, ...patch });
   const save = () => {
     const pages = parseEighths(d.pages);
-    if (!d.scenes.trim()) return setError('Scene # is required.');
-    if (pages === null) return setError('Length not recognized — try "1 3/8", "4/8" or "2".');
+    if (!d.scenes.trim()) return setError(t('scene.numberRequired'));
+    if (pages === null) return setError(t('scene.badLength'));
     const patch = {
       scenes: d.scenes.trim(),
       set: d.set.trim().toUpperCase(),
@@ -94,18 +95,18 @@ function SceneModal(props: {
           save();
         }}
       >
-        <h3>{d.id ? 'Edit scene' : 'Add scene'}</h3>
+        <h3>{d.id ? t('scene.edit') : t('scene.add')}</h3>
         <label>
-          Scene #
-          <input autoFocus value={d.scenes} onChange={(e) => set({ scenes: e.target.value })} placeholder="e.g. 12" />
+          {t('scene.number')}
+          <input autoFocus value={d.scenes} onChange={(e) => set({ scenes: e.target.value })} placeholder={t('scene.numberPlaceholder')} />
         </label>
         <label>
-          Set
-          <input value={d.set} onChange={(e) => set({ set: e.target.value })} placeholder="e.g. BAR" />
+          {t('col.set')}
+          <input value={d.set} onChange={(e) => set({ set: e.target.value })} placeholder={t('scene.setPlaceholder')} />
         </label>
         <div className="field-row">
           <label>
-            Int / Ext
+            {t('scene.intExt')}
             <select value={d.intExt} onChange={(e) => set({ intExt: e.target.value })}>
               <option value="INT">INT</option>
               <option value="EXT">EXT</option>
@@ -113,13 +114,13 @@ function SceneModal(props: {
             </select>
           </label>
           <label>
-            Day / Night
+            {t('scene.dayNight')}
             <input value={d.dayNight} list="dl-daynight" onChange={(e) => set({ dayNight: e.target.value })} />
           </label>
         </div>
         <label>
-          Length (eighths, e.g. 1 3/8)
-          <input value={d.pages} onChange={(e) => set({ pages: e.target.value })} placeholder="e.g. 1 3/8" />
+          {t('scene.length')}
+          <input value={d.pages} onChange={(e) => set({ pages: e.target.value })} placeholder={t('scene.lengthPlaceholder')} />
         </label>
         <div className="form-error">{error}</div>
         <div className="modal-actions">
@@ -129,25 +130,25 @@ function SceneModal(props: {
                 type="button"
                 className="danger"
                 onClick={async () => {
-                  if (await askConfirm(`Delete scene ${d.scenes}? This also removes its breakdown.`)) {
+                  if (await askConfirm(t('scene.confirmDelete', { scene: d.scenes }))) {
                     dispatch({ type: 'deleteSheet', id: d.id! });
                     onClose();
                   }
                 }}
               >
-                Delete
+                {t('common.delete')}
               </button>
               <button type="button" onClick={() => onOpenInBreakdown(d.id!)}>
-                Open breakdown
+                {t('scene.openBreakdown')}
               </button>
             </>
           )}
           <span className="spacer" />
           <button type="button" onClick={onClose}>
-            Cancel
+            {t('common.cancel')}
           </button>
           <button type="submit" className="primary">
-            Save
+            {t('common.save')}
           </button>
         </div>
       </form>
@@ -184,32 +185,32 @@ function MonthView(props: {
   return (
     <div className="month">
       <div className="sched-head">
-        <button onClick={() => goMonth(year, month - 1)} aria-label="Previous month">
+        <button onClick={() => goMonth(year, month - 1)} aria-label={t('sched.prevMonth')}>
           ‹
         </button>
-        <select value={month} onChange={(e) => goMonth(year, Number(e.target.value))} aria-label="Month">
-          {MONTHS.map((m, i) => (
+        <select value={month} onChange={(e) => goMonth(year, Number(e.target.value))} aria-label={t('sched.month')}>
+          {months().map((m, i) => (
             <option key={m} value={i}>
               {m}
             </option>
           ))}
         </select>
-        <select value={year} onChange={(e) => goMonth(Number(e.target.value), month)} aria-label="Year">
+        <select value={year} onChange={(e) => goMonth(Number(e.target.value), month)} aria-label={t('sched.year')}>
           {years.map((y) => (
             <option key={y} value={y}>
               {y}
             </option>
           ))}
         </select>
-        <button onClick={() => goMonth(year, month + 1)} aria-label="Next month">
+        <button onClick={() => goMonth(year, month + 1)} aria-label={t('sched.nextMonth')}>
           ›
         </button>
-        <button onClick={() => setNav({ mode: 'month', date: todayISO })}>Today</button>
+        <button onClick={() => setNav({ mode: 'month', date: todayISO })}>{t('sched.today')}</button>
         <span className="spacer" />
         <Legend />
       </div>
       <div className="month-grid">
-        {WEEKDAYS.map((w) => (
+        {weekdays().map((w) => (
           <div key={w} className="month-dow">
             {w}
           </div>
@@ -226,11 +227,11 @@ function MonthView(props: {
               key={iso}
               className={`month-cell ${date.getMonth() !== month ? 'outside' : ''} ${iso === todayISO ? 'today' : ''} ${dayNo ? 'shoot' : ''} ${off ? 'day-off' : ''}`}
               onClick={() => setNav({ mode: 'week', date: iso })}
-              title="Open this week's stripboard"
+              title={t('sched.openWeek')}
             >
               <span className="mc-top">
                 <span className="mc-date">{date.getDate()}</span>
-                {off ? <span className="mc-off">Day off</span> : dayNo && <span className="mc-day">Day {dayNo}</span>}
+                {off ? <span className="mc-off">{t('sched.dayOff')}</span> : dayNo && <span className="mc-day">{t('sched.dayNo', { n: dayNo })}</span>}
               </span>
               {strips.slice(0, 4).map((s) => {
                 const k = stripKind(s);
@@ -240,17 +241,17 @@ function MonthView(props: {
                   </span>
                 );
               })}
-              {strips.length > 4 && <span className="mc-more">+{strips.length - 4} more</span>}
+              {strips.length > 4 && <span className="mc-more">{t('sched.more', { n: strips.length - 4 })}</span>}
               {strips.length > 0 && (
                 <span className="mc-total">
-                  {pagesLabel(eighths)} · {strips.length} sc
+                  {pagesLabel(eighths)} · {t('sched.sc', { n: strips.length })}
                 </span>
               )}
             </button>
           );
         })}
       </div>
-      <p className="hint">Click any day to open that week's stripboard.</p>
+      <p className="hint">{t('sched.monthHint')}</p>
     </div>
   );
 }
@@ -363,20 +364,20 @@ function WeekBoard(props: {
             pages: formatEighths(s.pages),
           })
         }
-        title={[...problems.map((c) => `⚠ ${c.text}`), 'Drag to schedule · double-click to edit'].join('\n')}
+        title={[...problems.map((c) => `⚠ ${conflictText(c)}`), t('sched.cardTip')].join('\n')}
       >
         <div className="card-row">
           <span className="card-scn">#{s.scenes || '—'}</span>
           <span className="card-len">{formatEighths(s.pages) || '—'}</span>
         </div>
-        <div className="card-set">{s.set || 'Untitled set'}</div>
+        <div className="card-set">{s.set || t('sched.untitledSet')}</div>
         <div className="card-row">
-          <span className="card-tag">{k.label}</span>
-          {cast.length > 0 && <span className="card-cast">Cast {cast.join(', ')}</span>}
+          <span className="card-tag">{t(`strip.${k.key}`)}</span>
+          {cast.length > 0 && <span className="card-cast">{t('sched.cast', { ids: cast.join(', ') })}</span>}
         </div>
         {problems.length > 0 && (
-          <div className="card-warning" title={problems.map((c) => c.text).join('\n')}>
-            {[...new Set(problems.map((c) => c.short))].map((s) => (
+          <div className="card-warning" title={problems.map(conflictText).join('\n')}>
+            {[...new Set(problems.map(conflictShort))].map((s) => (
               <div key={s}>⚠ {s}</div>
             ))}
           </div>
@@ -389,14 +390,14 @@ function WeekBoard(props: {
   return (
     <div className="week">
       <div className="sched-head">
-        <button onClick={() => setNav({ mode: 'month', date: nav.date })}>← Month</button>
-        <button onClick={() => setNav({ mode: 'week', date: toISO(addDays(monday, -7)) })} aria-label="Previous week">
+        <button onClick={() => setNav({ mode: 'month', date: nav.date })}>{t('sched.backToMonth')}</button>
+        <button onClick={() => setNav({ mode: 'week', date: toISO(addDays(monday, -7)) })} aria-label={t('sched.prevWeek')}>
           ‹
         </button>
         <h3 className="week-title">
           {fmtShort(monday)} – {fmtShort(sunday)} {sunday.getFullYear()}
         </h3>
-        <button onClick={() => setNav({ mode: 'week', date: toISO(addDays(monday, 7)) })} aria-label="Next week">
+        <button onClick={() => setNav({ mode: 'week', date: toISO(addDays(monday, 7)) })} aria-label={t('sched.nextWeek')}>
           ›
         </button>
         <span className="spacer" />
@@ -405,33 +406,31 @@ function WeekBoard(props: {
           className="primary"
           onClick={() => onEdit({ id: null, scenes: '', set: '', intExt: 'INT', dayNight: 'DAY', pages: '' })}
         >
-          + Add scene
+          {t('app.addScene')}
         </button>
         <button
           className="danger"
           disabled={scheduled.size === 0}
           onClick={async () =>
-            (await askConfirm(
-              'Move every scheduled scene back to Unscheduled? This clears the whole schedule, not just this week.',
-            )) && dispatch({ type: 'clearSchedule' })
+            (await askConfirm(t('sched.confirmReset'))) && dispatch({ type: 'clearSchedule' })
           }
         >
-          Reset board
+          {t('sched.reset')}
         </button>
       </div>
 
       <section>
         <h4 className="section-title">
-          Unscheduled <span className="count">({pool.length})</span>
+          {t('sched.unscheduled')} <span className="count">({pool.length})</span>
         </h4>
         <div className={`pool ${overZone === 'pool' ? 'drag-over' : ''}`} {...zone('pool', null)}>
           {pool.map((s) => card(s, null, []))}
-          {pool.length === 0 && <span className="drop-hint">— drop scenes here —</span>}
+          {pool.length === 0 && <span className="drop-hint">{t('sched.dropHere')}</span>}
         </div>
       </section>
 
       <section>
-        <h4 className="section-title">Shooting days</h4>
+        <h4 className="section-title">{t('sched.shootingDays')}</h4>
         <div className="days-row">
           {days.map((date, i) => {
             const iso = toISO(date);
@@ -444,41 +443,40 @@ function WeekBoard(props: {
             return (
               <div key={iso} className={`day-col ${iso === toISO(new Date()) ? 'today' : ''} ${off ? 'day-off' : ''}`}>
                 <div className="day-head">
-                  <span className="dname">{WEEKDAYS[i]}</span>
+                  <span className="dname">{weekdays()[i]}</span>
                   <span className="ddate">{fmtShort(date)}</span>
-                  {off ? <span className="doff">Day off</span> : dayNo && <span className="dno">Day {dayNo}</span>}
+                  {off ? <span className="doff">{t('sched.dayOff')}</span> : dayNo && <span className="dno">{t('sched.dayNo', { n: dayNo })}</span>}
                   <button
                     className={`off-btn ${off ? 'on' : ''}`}
                     onClick={() => dispatch({ type: 'toggleDayOff', date: iso })}
-                    title={off ? 'Make this a shooting day again' : 'Mark as a day off (no shooting)'}
+                    title={off ? t('sched.undoDayOffTip') : t('sched.dayOffTip')}
                   >
-                    {off ? 'Undo day off' : 'Day off'}
+                    {off ? t('sched.undoDayOff') : t('sched.dayOff')}
                   </button>
                   <button
                     className={`pdr-btn ${dayNo ? '' : 'idle'}`}
                     onClick={() => onOpenPdr(iso)}
                     title={
-                      shots
-                        ? `Open this day's shooting plan (${shots} shot${shots === 1 ? '' : 's'})`
-                        : "Add this day's shot list and open its shooting plan"
+                      shots ? t('sched.openPlanTip', { shots: tn('count.shots', shots) }) : t('sched.addShotListTip')
                     }
                   >
-                    {shots ? 'Shooting plan' : '+ Shot list'}
+                    {shots ? t('tab.pdr') : t('sched.addShotList')}
                   </button>
                 </div>
                 <div className={`day-body ${overZone === iso ? 'drag-over' : ''}`} {...zone(iso, iso)}>
                   {strips.map((s) => card(s, iso, ids))}
                   {off && strips.length > 0 && (
                     <span className="day-warning">
-                      ⚠ Day off, but {strips.length} scene{strips.length === 1 ? ' is' : 's are'} scheduled
+                      ⚠ {tn('sched.dayOffWarning', strips.length)}
                     </span>
                   )}
-                  {strips.length === 0 && <span className="drop-hint">{off ? 'Day off' : '— drop scenes here —'}</span>}
+                  {strips.length === 0 && <span className="drop-hint">{off ? t('sched.dayOff') : t('sched.dropHere')}</span>}
                 </div>
                 <div className="day-foot">
-                  <span>Total</span>
+                  <span>{t('sched.total')}</span>
                   <span className="sum">
-                    {pagesLabel(eighths)} · {strips.length} sc{shots ? ` · ${shots} shots` : ''}
+                    {pagesLabel(eighths)} · {t('sched.sc', { n: strips.length })}
+                    {shots ? ` · ${t('sched.shots', { n: shots })}` : ''}
                   </span>
                 </div>
               </div>
@@ -486,10 +484,7 @@ function WeekBoard(props: {
           })}
         </div>
       </section>
-      <p className="hint">
-        Drag cards between Unscheduled and a day, or between days. Drop on the top or bottom half of a card to insert
-        before or after it. Double-click a card to edit it.
-      </p>
+      <p className="hint">{t('sched.weekHint')}</p>
     </div>
   );
 }

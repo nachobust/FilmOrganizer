@@ -30,27 +30,29 @@ import { planStarted } from '../callsheet';
 import { askConfirm } from '../platform';
 import { SHOT_LIST_ACCEPT } from '../shots';
 import type { Action } from '../store';
+import { dateLocale, t, tn, type MessageKey } from '../i18n';
 
 /** A shooting date, or every shooting day at once. */
 export type PdrDay = string | 'all';
 
-const fmtDay = (iso: string) =>
-  fromISO(iso).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+/** On screen in the interface language; exported sheets keep English dates (`locale` 'en-US'). */
+const fmtDay = (iso: string, locale = dateLocale()) =>
+  fromISO(iso).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
-const NUMBER_SETTINGS: [keyof PdrSettings, string][] = [
-  ['prepMinutes', 'Prep'],
-  ['lunchMinutes', 'Lunch length'],
-  ['resetMinutes', 'Reset'],
-  ['moveMinutes', 'Company move'],
-  ['wrapMinutes', 'Wrap'],
-  ['shotMinutes', 'Default shot'],
+const NUMBER_SETTINGS: [keyof PdrSettings, MessageKey][] = [
+  ['prepMinutes', 'pdr.prep'],
+  ['lunchMinutes', 'pdr.lunchLength'],
+  ['resetMinutes', 'pdr.reset'],
+  ['moveMinutes', 'pdr.move'],
+  ['wrapMinutes', 'pdr.wrap'],
+  ['shotMinutes', 'pdr.defaultShot'],
 ];
 
-const ADD_ROWS: [PlanItemKind, string][] = [
-  ['reset', 'Reset'],
-  ['move', 'Company move'],
-  ['lunch', 'Lunch'],
-  ['break', 'Break (your own name)'],
+const ADD_ROWS: [PlanItemKind, MessageKey][] = [
+  ['reset', 'pdr.reset'],
+  ['move', 'pdr.move'],
+  ['lunch', 'pdr.lunch'],
+  ['break', 'pdr.breakOwnName'],
 ];
 
 /** Enough rows for the text, so long descriptions are not cut off and short ones stay short. */
@@ -108,16 +110,13 @@ export default function PdrView(props: {
   if (!dates.length)
     return (
       <div className="empty">
-        <h2>No shooting days yet</h2>
-        <p>
-          The shooting plan is built per shooting day. Import a shot list, or drag scenes onto days in Schedule and open a
-          day's shooting plan from its column.
-        </p>
+        <h2>{t('pdr.noDays')}</h2>
+        <p>{t('pdr.noDaysText')}</p>
         <div className="empty-actions">
           <button className="primary" onClick={props.onImportShotList}>
-            Import shot list
+            {t('app.importShotList')}
           </button>
-          <button onClick={props.onGoToSchedule}>Go to Schedule</button>
+          <button onClick={props.onGoToSchedule}>{t('pdr.goToSchedule')}</button>
         </div>
       </div>
     );
@@ -139,8 +138,8 @@ export default function PdrView(props: {
 
   const info = () =>
     day === 'all'
-      ? { subtitle: `${dates.length} shooting days · ${fmtDay(dates[0])} – ${fmtDay(dates[dates.length - 1])}`, fileTag: '' }
-      : { subtitle: `${labels.shootDay(dayNo)} · ${fmtDay(day!)}`, fileTag: ` day ${dayNo}` };
+      ? { subtitle: `${dates.length} shooting days · ${fmtDay(dates[0], 'en-US')} – ${fmtDay(dates[dates.length - 1], 'en-US')}`, fileTag: '' }
+      : { subtitle: `${labels.shootDay(dayNo)} · ${fmtDay(day!, 'en-US')}`, fileTag: ` day ${dayNo}` };
 
   const runExport = async (fn: () => Promise<unknown>) => {
     exportMenu.current?.removeAttribute('open');
@@ -189,7 +188,7 @@ export default function PdrView(props: {
 
   const addRow = (kind: PlanItemKind) => {
     addMenu.current?.removeAttribute('open');
-    commit([...currentItems(), { id: uid(), kind, minutes: defaultMinutes(kind, project.pdr), ...(kind === 'break' ? { label: 'Break' } : {}) }]);
+    commit([...currentItems(), { id: uid(), kind, minutes: defaultMinutes(kind, project.pdr), ...(kind === 'break' ? { label: t('pdr.break') } : {}) }]);
   };
 
   const remove = async (rowsToRemove: number[]) => {
@@ -200,9 +199,9 @@ export default function PdrView(props: {
       (list.length > 1 || scenesOff.length) &&
       !(await askConfirm(
         [
-          `Delete ${list.length === 1 ? 'this row' : `these ${list.length} rows`}?`,
-          shotsGone.length ? `${shotsGone.length} shot${shotsGone.length === 1 ? ' is' : 's are'} removed from the shot list.` : '',
-          scenesOff.length ? `${scenesOff.length} scene${scenesOff.length === 1 ? ' goes' : 's go'} back to Unscheduled.` : '',
+          tn('pdr.confirmDeleteRows', list.length),
+          shotsGone.length ? tn('pdr.shotsRemoved', shotsGone.length) : '',
+          scenesOff.length ? tn('pdr.scenesBack', scenesOff.length) : '',
         ]
           .filter(Boolean)
           .join(' '),
@@ -235,10 +234,11 @@ export default function PdrView(props: {
     const [was, now] = [wrap(rows), wrap(next)];
     const lines: string[] = [];
     if (was !== undefined && now !== undefined)
-      lines.push(was === now ? `The day still ends at ${fmtClock(now)}.` : `The day now ends at ${fmtClock(now)} (was ${fmtClock(was)}).`);
+      lines.push(was === now ? t('pdr.stillEnds', { time: fmtClock(now) }) : t('pdr.nowEnds', { time: fmtClock(now), was: fmtClock(was) }));
     const lunchStart = (rs: PdrRow[]) => rs.find((r) => r.kind === 'lunch')?.start;
     const [l1, l2] = [lunchStart(rows), lunchStart(next)];
-    if (l2 !== undefined && l1 !== l2) lines.push(`Lunch now starts at ${fmtClock(l2)}${l1 !== undefined ? ` (was ${fmtClock(l1)})` : ''}.`);
+    if (l2 !== undefined && l1 !== l2)
+      lines.push(l1 !== undefined ? t('pdr.lunchMovedFrom', { time: fmtClock(l2), was: fmtClock(l1) }) : t('pdr.lunchMoved', { time: fmtClock(l2) }));
     const afterLunch = (rs: PdrRow[], id: string) => {
       const li = rs.findIndex((r) => r.kind === 'lunch');
       const si = rs.findIndex((r) => r.shot?.id === id);
@@ -247,12 +247,17 @@ export default function PdrView(props: {
     for (const m of movingItems)
       if (m.kind === 'shot' && afterLunch(rows, m.id) !== afterLunch(next, m.id)) {
         const s = shots.find((x) => x.id === m.id);
-        lines.push(`Shot ${s?.number || '—'} is now ${afterLunch(next, m.id) ? 'after' : 'before'} lunch.`);
+        lines.push(t(afterLunch(next, m.id) ? 'pdr.shotAfterLunch' : 'pdr.shotBeforeLunch', { shot: s?.number || '—' }));
       }
     const old = new Set(warnings.map((w) => w.text));
-    const fresh = [...new Set(planWarnings(next).map((w) => w.text))].filter((t) => !old.has(t));
-    const what = moving.length === 1 ? (rows[moving[0]].shot ? `shot ${rows[moving[0]].shot!.number || '—'}` : 'this row') : `${moving.length} rows`;
-    setPending({ title: `Move ${what}?`, lines, warnings: fresh, items: rest });
+    const fresh = [...new Set(planWarnings(next).map((w) => w.text))].filter((w) => !old.has(w));
+    const title =
+      moving.length === 1
+        ? rows[moving[0]].shot
+          ? t('pdr.moveShot', { shot: rows[moving[0]].shot!.number || '—' })
+          : t('pdr.moveRow')
+        : tn('pdr.moveRows', moving.length);
+    setPending({ title, lines, warnings: fresh, items: rest });
   };
 
   const endDrag = () => {
@@ -297,7 +302,7 @@ export default function PdrView(props: {
       },
       handle: single && (
         <span className="row-tools">
-          <input type="checkbox" checked={picked.has(key)} onChange={() => togglePick(key)} aria-label="Select row" />
+          <input type="checkbox" checked={picked.has(key)} onChange={() => togglePick(key)} aria-label={t('pdr.selectRow')} />
           <span
             className="drag-handle"
             draggable
@@ -307,7 +312,7 @@ export default function PdrView(props: {
               setDragKey(key);
             }}
             onDragEnd={endDrag}
-            title={picked.has(key) && picked.size > 1 ? `Drag to move the ${picked.size} selected rows` : 'Drag to move this row'}
+            title={picked.has(key) && picked.size > 1 ? t('pdr.dragSelected', { n: picked.size }) : t('pdr.dragRow')}
           >
             ⋮⋮
           </span>
@@ -329,11 +334,11 @@ export default function PdrView(props: {
             className={r.pinned ? 'pinned' : ''}
             value={fmtClock(start)}
             onChange={(e) => setStart(i, e.target.value)}
-            aria-label="Starts at"
-            title={r.pinned ? 'Fixed start time. Clear it to follow the row above again.' : 'Starts at (set a time to fix it)'}
+            aria-label={t('pdr.startsAt')}
+            title={r.pinned ? t('pdr.fixedStartTip') : t('pdr.startsAtTip')}
           />
           –
-          <input type="time" value={fmtClock(end)} onChange={(e) => setEnd(i, e.target.value)} aria-label="Ends at" title="Ends at" />
+          <input type="time" value={fmtClock(end)} onChange={(e) => setEnd(i, e.target.value)} aria-label={t('pdr.endsAt')} title={t('pdr.endsAt')} />
         </span>
       </td>
     );
@@ -342,24 +347,24 @@ export default function PdrView(props: {
   return (
     <div className="pdr">
       <div className="sched-head">
-        <select value={day ?? ''} onChange={(e) => props.setDay(e.target.value)} aria-label="Shooting day">
+        <select value={day ?? ''} onChange={(e) => props.setDay(e.target.value)} aria-label={t('pdr.shootingDay')}>
           {dates.map((d) => (
             <option key={d} value={d}>
-              Day {dayNumbers.get(d)} · {fmtDay(d)}
+              {t('sched.dayNo', { n: dayNumbers.get(d)! })} · {fmtDay(d)}
             </option>
           ))}
-          <option value="all">All shooting days</option>
+          <option value="all">{t('pdr.allDays')}</option>
         </select>
         {single && (
-          <label className="shoot-date" title="Moves this whole shooting day to another date">
-            Shoot date
+          <label className="shoot-date" title={t('pdr.shootDateTip')}>
+            {t('pdr.shootDate')}
             <input
               type="date"
               value={single}
               onChange={async (e) => {
                 const to = e.target.value;
                 if (!/^\d{4}-\d{2}-\d{2}$/.test(to) || to === single) return;
-                if (project.schedule.byDate[to]?.length && !(await askConfirm(`${fmtDay(to)} already has scenes. Add this day's scenes after them?`)))
+                if (project.schedule.byDate[to]?.length && !(await askConfirm(t('pdr.confirmMoveDay', { date: fmtDay(to) }))))
                   return;
                 dispatch({ type: 'moveDay', from: single, to });
                 props.setDay(to);
@@ -368,17 +373,17 @@ export default function PdrView(props: {
           </label>
         )}
         {single && (
-          <button onClick={() => props.onUploadForDay(single)} title={`Accepts ${SHOT_LIST_ACCEPT.replace(/,/g, ', ')}`}>
-            Upload shot list for this day…
+          <button onClick={() => props.onUploadForDay(single)} title={t('pdr.accepts', { types: SHOT_LIST_ACCEPT.replace(/,/g, ', ') })}>
+            {t('pdr.uploadShotList')}
           </button>
         )}
         {single && (
           <details className="menu" ref={addMenu}>
-            <summary>+ Add row ▾</summary>
+            <summary>{t('pdr.addRow')}</summary>
             <div className="menu-items">
               {ADD_ROWS.map(([kind, label]) => (
                 <button key={kind} onClick={() => addRow(kind)}>
-                  {label}
+                  {t(label)}
                 </button>
               ))}
             </div>
@@ -387,22 +392,21 @@ export default function PdrView(props: {
         {isCustom && (
           <button
             onClick={async () =>
-              (await askConfirm('Go back to the automatic order? Your order, added rows and fixed times for this day are lost.')) &&
-              dispatch({ type: 'setPdrPlan', date: single!, items: null })
+              (await askConfirm(t('pdr.confirmAuto'))) && dispatch({ type: 'setPdrPlan', date: single!, items: null })
             }
-            title="Forget your own order and let the app order the day again"
+            title={t('pdr.autoTip')}
           >
-            Back to automatic order
+            {t('pdr.auto')}
           </button>
         )}
         <span className="muted">
-          {shotCount} shot{shotCount === 1 ? '' : 's'}
-          {last?.start !== undefined && ` · wraps ${timeText(last).replace(/.* /, '')}`}
+          {tn('count.shots', shotCount)}
+          {last?.start !== undefined && ` · ${t('pdr.wraps', { time: timeText(last).replace(/.* /, '') })}`}
         </span>
         <span className="spacer" />
-        {busy && <span className="muted">Exporting…</span>}
+        {busy && <span className="muted">{t('pdr.exporting')}</span>}
         <details className="menu" ref={exportMenu}>
-          <summary>Export shooting plan ▾</summary>
+          <summary>{t('pdr.export')}</summary>
           <div className="menu-items">
             <button onClick={() => runExport(() => exportPdrXLSX(project, rows, info()))}>
               Excel <span className="muted">.xlsx</span>
@@ -412,9 +416,9 @@ export default function PdrView(props: {
                 exportMenu.current?.removeAttribute('open');
                 templateInput.current?.click();
               }}
-              title="Keeps your template's header and call sheet and fills in the schedule below its column headers"
+              title={t('pdr.templateTip')}
             >
-              Into my own template… <span className="muted">.xlsx</span>
+              {t('pdr.template')} <span className="muted">.xlsx</span>
             </button>
           </div>
         </details>
@@ -433,32 +437,29 @@ export default function PdrView(props: {
 
       {notStarted ? (
         <div className="pdr-start">
-          <h3>No shooting plan for this day yet</h3>
-          <p>
-            Upload this day's shot list to build the plan from its shots, or start one from the scenes scheduled on this day
-            (about an hour per page) and fill it in yourself.
-          </p>
+          <h3>{t('pdr.noPlan')}</h3>
+          <p>{t('pdr.noPlanText')}</p>
           <div className="empty-actions">
             <button className="primary" onClick={() => dispatch({ type: 'startPdr', date: single! })}>
-              Start the shooting plan
+              {t('pdr.start')}
             </button>
-            <button onClick={() => props.onUploadForDay(single!)}>Upload shot list for this day…</button>
+            <button onClick={() => props.onUploadForDay(single!)}>{t('pdr.uploadShotList')}</button>
           </div>
         </div>
       ) : (
         <>
         <div className="pdr-settings">
           <label>
-            Call
+            {t('pdr.call')}
             <input type="time" value={project.pdr.callTime} onChange={(e) => e.target.value && set({ callTime: e.target.value })} />
           </label>
           <label>
-            Lunch at
+            {t('pdr.lunchAt')}
             <input type="time" value={project.pdr.lunchAt} onChange={(e) => e.target.value && set({ lunchAt: e.target.value })} />
           </label>
           {NUMBER_SETTINGS.map(([key, label]) => (
             <label key={key}>
-              {label}
+              {t(label)}
               <span className="with-unit">
                 <input
                   type="number"
@@ -467,12 +468,12 @@ export default function PdrView(props: {
                   value={project.pdr[key] as number}
                   onChange={(e) => set({ [key]: Math.max(0, Number(e.target.value) || 0) })}
                 />
-                min
+                {t('pdr.min')}
               </span>
             </label>
           ))}
           <label>
-            Sheet labels
+            {t('pdr.sheetLabels')}
             <select
               value={project.pdr.sheetLanguage}
               onChange={(e) => set({ sheetLanguage: e.target.value as PdrSettings['sheetLanguage'] })}
@@ -485,20 +486,19 @@ export default function PdrView(props: {
 
         {withoutList.length > 0 && (
           <p className="hint">
-            {withoutList.length === 1 ? 'Scene' : 'Scenes'} {withoutList.join(', ')} {withoutList.length === 1 ? 'has' : 'have'} no
-            shot list, so {withoutList.length === 1 ? 'it shows' : 'each shows'} as one row timed at about an hour per page.
-            {single && ' Upload a shot list for this day to break them into shots.'}
+            {tn('pdr.noList', withoutList.length, { scenes: withoutList.join(', ') })}
+            {single && ` ${t('pdr.noListUpload')}`}
           </p>
         )}
 
         {pickedRows.length > 0 && (
           <div className="pick-bar" role="status">
-            {pickedRows.length} row{pickedRows.length === 1 ? '' : 's'} selected · drag any of them to move them together
+            {tn('pdr.picked', pickedRows.length)}
             <button className="danger" onClick={() => void remove(pickedRows)}>
-              Delete selected
+              {t('pdr.deleteSelected')}
             </button>
             <button className="ghost" onClick={() => setPicked(new Set())}>
-              Clear selection
+              {t('pdr.clearSelection')}
             </button>
           </div>
         )}
@@ -506,15 +506,15 @@ export default function PdrView(props: {
         <table className="pdr-table">
           <thead>
             <tr>
-              <th className="c-drag" aria-label="Select and move" />
-              <th className="c-time">Time</th>
-              <th className="c-scene">Shot</th>
-              <th className="c-desc">Description</th>
-              {showTalent && <th className="c-talent">Talent</th>}
-              <th className="c-type">Size</th>
-              <th className="c-cat">Category</th>
-              <th className="c-notes">Production notes</th>
-              <th className="c-del" aria-label="Delete" />
+              <th className="c-drag" aria-label={t('pdr.selectAndMove')} />
+              <th className="c-time">{t('pdr.time')}</th>
+              <th className="c-scene">{t('pdr.shot')}</th>
+              <th className="c-desc">{t('pdr.description')}</th>
+              {showTalent && <th className="c-talent">{t('pdr.talent')}</th>}
+              <th className="c-type">{t('pdr.size')}</th>
+              <th className="c-cat">{t('pdr.category')}</th>
+              <th className="c-notes">{t('pdr.notes')}</th>
+              <th className="c-del" aria-label={t('common.delete')} />
             </tr>
           </thead>
           <tbody>
@@ -535,8 +535,8 @@ export default function PdrView(props: {
                     <button
                       className="ghost del"
                       onClick={() => void remove([i])}
-                      title={r.shot?.placeholder ? 'Take this scene off the day' : 'Delete this row'}
-                      aria-label="Delete row"
+                      title={r.shot?.placeholder ? t('pdr.takeOff') : t('pdr.deleteRow')}
+                      aria-label={t('pdr.deleteRowLabel')}
                     >
                       ×
                     </button>
@@ -554,7 +554,7 @@ export default function PdrView(props: {
                           className="gap-label"
                           value={rowLabel(r, labels)}
                           onChange={(e) => setLabel(i, e.target.value)}
-                          aria-label="Row name"
+                          aria-label={t('pdr.rowName')}
                         />
                       ) : (
                         rowLabel(r, labels)
@@ -586,14 +586,13 @@ export default function PdrView(props: {
           </tbody>
         </table>
         <p className="hint">
-          {single
-            ? isPlan
-              ? 'This day follows your own layout: rows run in the order you set, and nothing is added for you. ⚠ marks a possible problem. '
-              : 'Shots are ordered by production logic: one location at a time, full-cast masters first, then each character closing in, inserts before leaving the location and field / product shots after lunch. '
-            : 'Pick a single day to move, add or retime rows. '}
-          {single &&
-            'Drag rows by ⋮⋮, or tick several and drag one of them to move them together. Change a start time to fix it, or an end time to change how long a row takes. '}
-          ⭐ marks a key shot.
+          {[
+            single ? (isPlan ? t('pdr.hintOwn') : t('pdr.hintAuto')) : t('pdr.hintPickDay'),
+            single && t('pdr.hintDrag'),
+            t('pdr.hintStar'),
+          ]
+            .filter(Boolean)
+            .join(' ')}
         </p>
         </>
       )}
@@ -609,7 +608,7 @@ export default function PdrView(props: {
             ))}
             {pending.warnings.length > 0 ? (
               <div className="move-warnings">
-                <b>Check before moving:</b>
+                <b>{t('pdr.checkBeforeMoving')}</b>
                 <ul>
                   {pending.warnings.map((w) => (
                     <li key={w}>{w}</li>
@@ -617,11 +616,11 @@ export default function PdrView(props: {
                 </ul>
               </div>
             ) : (
-              <p className="modal-text small">No problems found with the new order.</p>
+              <p className="modal-text small">{t('pdr.noProblems')}</p>
             )}
             <div className="modal-actions">
               <span className="spacer" />
-              <button onClick={() => setPending(null)}>Cancel</button>
+              <button onClick={() => setPending(null)}>{t('common.cancel')}</button>
               <button
                 className="primary"
                 autoFocus
@@ -630,7 +629,7 @@ export default function PdrView(props: {
                   setPending(null);
                 }}
               >
-                Move
+                {t('pdr.moveButton')}
               </button>
             </div>
           </div>
@@ -655,13 +654,13 @@ function ShotCells(props: { shot: PdrShot; showTalent: boolean; dispatch: Dispat
           className="cell-text"
           value={s.description}
           rows={textRows(s.description, 48)}
-          placeholder="Description"
+          placeholder={t('pdr.description')}
           onChange={(e) =>
             s.placeholder
               ? dispatch({ type: 'updateSheet', id: s.sheetId, patch: { synopsis: e.target.value } })
               : update({ description: e.target.value })
           }
-          aria-label="Description"
+          aria-label={t('pdr.description')}
         />
         {props.warnings.map((w) => (
           <div key={w} className="row-warning">
@@ -672,21 +671,21 @@ function ShotCells(props: { shot: PdrShot; showTalent: boolean; dispatch: Dispat
       {props.showTalent && <td className="c-talent">{s.talent.join(', ')}</td>}
       <td className="c-type">
         {s.placeholder ? (
-          <span className="muted">No shot list</span>
+          <span className="muted">{t('pdr.noShotList')}</span>
         ) : (
           <span className="type-cell">
-            <select value={s.type} onChange={(e) => update({ type: e.target.value as ShotType | '' })} aria-label="Shot size">
+            <select value={s.type} onChange={(e) => update({ type: e.target.value as ShotType | '' })} aria-label={t('pdr.shotSize')}>
               <option value="">—</option>
-              {SHOT_TYPES.map((t) => (
-                <option key={t.key} value={t.key} title={t.name}>
-                  {t.label}
+              {SHOT_TYPES.map((type) => (
+                <option key={type.key} value={type.key} title={t(`shotType.${type.key}`)}>
+                  {type.label}
                 </option>
               ))}
             </select>
             <button
               className={`star ${s.keyShot ? 'on' : ''}`}
               onClick={() => update({ keyShot: !s.keyShot })}
-              title={s.keyShot ? 'Key shot (click to unmark)' : 'Mark as key shot'}
+              title={s.keyShot ? t('pdr.keyShotOn') : t('pdr.keyShotOff')}
             >
               ⭐
             </button>
@@ -695,10 +694,10 @@ function ShotCells(props: { shot: PdrShot; showTalent: boolean; dispatch: Dispat
       </td>
       <td className="c-cat">
         {!s.placeholder && (
-          <select value={s.category} onChange={(e) => update({ category: e.target.value as ShotCategory })} aria-label="Category">
+          <select value={s.category} onChange={(e) => update({ category: e.target.value as ShotCategory })} aria-label={t('pdr.category')}>
             {SHOT_CATEGORIES.map((c) => (
               <option key={c.key} value={c.key}>
-                {c.label}
+                {t(`shotCategory.${c.key}`)}
               </option>
             ))}
           </select>
@@ -712,13 +711,13 @@ function ShotCells(props: { shot: PdrShot; showTalent: boolean; dispatch: Dispat
             className="cell-text"
             value={s.notes}
             rows={textRows(s.notes, 30)}
-            placeholder="Notes"
+            placeholder={t('pdr.notesPlaceholder')}
             onChange={(e) => update({ notes: e.target.value })}
-            aria-label="Production notes"
+            aria-label={t('pdr.notes')}
           />
         )}
         {!s.placeholder && s.alerts.length > 0 && <div className="alert-text">{s.alerts.join('\n')}</div>}
-        {s.movement && <div className="muted">Camera: {s.movement}</div>}
+        {s.movement && <div className="muted">{t('pdr.camera', { movement: s.movement })}</div>}
       </td>
     </>
   );

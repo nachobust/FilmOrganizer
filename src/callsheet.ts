@@ -12,6 +12,7 @@ import {
   type Sheet,
 } from './model';
 import { fmtClock, pdrShots, sequencePdr, type PdrRow } from './pdr';
+import { dateLocale, t } from './i18n';
 
 /** A day has a shooting plan once it has a shot list, or once the user started or arranged one. */
 export function planStarted(p: Project, date: string): boolean {
@@ -47,10 +48,25 @@ export interface Conflict {
   sheetId: string;
   /** The actor's character, when the problem is availability. */
   elementId?: string;
+  /** In English, as exported files have it; `conflictText` / `conflictShort` give the on-screen text. */
   text: string;
   /** A few words for a stripboard card. */
   short: string;
+  kind: 'dayOff' | 'unavailable';
+  scene: string;
+  character?: string;
+  actor?: string;
 }
+
+/** A conflict's sentence in the interface language. */
+export const conflictText = (c: Conflict) =>
+  c.kind === 'dayOff'
+    ? t('conflict.dayOff', { date: screenDate(c.date), scene: c.scene || '—' })
+    : t('conflict.unavailable', { actor: c.actor || c.character || '', character: c.character ?? '', date: screenDate(c.date), scene: c.scene || '—' });
+/** A conflict in a few words, in the interface language. */
+export const conflictShort = (c: Conflict) =>
+  c.kind === 'dayOff' ? t('conflict.dayOffShort') : t('conflict.unavailableShort', { character: c.character ?? '' });
+const screenDate = (iso: string) => fromISO(iso).toLocaleDateString(dateLocale(), { weekday: 'short', day: 'numeric', month: 'short' });
 
 const sceneName = (s: Sheet) => `scene ${s.scenes || '—'}`;
 const fmtDate = (iso: string) => fromISO(iso).toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' });
@@ -64,13 +80,24 @@ export function scheduleConflicts(p: Project): Conflict[] {
       const sheet = sheets.get(id);
       if (!sheet) continue;
       if (p.daysOff.includes(date))
-        out.push({ date, sheetId: id, short: 'Day off', text: `${fmtDate(date)} is a day off, but ${sceneName(sheet)} is scheduled on it.` });
+        out.push({
+          date,
+          sheetId: id,
+          kind: 'dayOff',
+          scene: sheet.scenes,
+          short: 'Day off',
+          text: `${fmtDate(date)} is a day off, but ${sceneName(sheet)} is scheduled on it.`,
+        });
       for (const el of castIn(p, sheet))
         if (el.unavailable?.includes(date))
           out.push({
             date,
             sheetId: id,
             elementId: el.id,
+            kind: 'unavailable',
+            scene: sheet.scenes,
+            character: el.name,
+            actor: el.actor,
             short: `${el.name} not available`,
             text: `${el.actor || el.name} (${el.name}) can't shoot on ${fmtDate(date)}, but is in ${sceneName(sheet)}.`,
           });
