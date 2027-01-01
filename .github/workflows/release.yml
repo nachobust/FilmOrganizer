@@ -73,7 +73,7 @@ jobs:
 
       # The installers carry THIRD-PARTY-NOTICES.txt: the licence of every bundled library.
       # cargo-about lists the Rust crates; `npm run notices` (run by the Tauri build) adds the JavaScript ones.
-      - uses: taiki-e/install-action@1919c4a95903d2c33e4a221102edca87309fc14b # v2.89.0
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-about
 
